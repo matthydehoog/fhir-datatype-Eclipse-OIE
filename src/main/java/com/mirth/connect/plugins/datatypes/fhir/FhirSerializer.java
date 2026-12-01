@@ -58,7 +58,7 @@ public class FhirSerializer implements IMessageSerializer {
         }
         properties = p != null ? p : new FhirSerializationProperties();
         resourceTypes = FhirResourceTypes.parse(properties.getResourceTypes());
-        if ((properties.isValidateInbound() || properties.isValidateOutbound()) && FhirEngineLoader.isServer()) {
+        if (properties.usesValidator() && FhirEngineLoader.isServer()) {
             warmUp();
         }
     }
@@ -67,7 +67,7 @@ public class FhirSerializer implements IMessageSerializer {
 
     @Override
     public boolean isSerializationRequired(boolean toXml) {
-        return toXml ? checksInbound() : properties.isValidateOutbound();
+        return toXml ? checksInbound() : properties.isValidateOutbound() || properties.appliesProfile();
     }
 
     @Override
@@ -141,6 +141,10 @@ public class FhirSerializer implements IMessageSerializer {
      * in the order of the specification; a message that did not pass a transformer is left as is.
      */
     String encode(String message, boolean fromTransformer) throws MessageSerializerException {
+        if (properties.appliesProfile() && FhirEngineLoader.isServer()) {
+            // Before validation, so Validate Outbound checks the message as it leaves, against the declared profile.
+            message = applyProfile(message, fromTransformer);
+        }
         if (properties.isValidateOutbound()) {
             // Before converting: the conversion refuses what it cannot represent, with a less useful message.
             FhirValidation validation = validate(message);
@@ -173,6 +177,20 @@ public class FhirSerializer implements IMessageSerializer {
             throw error(fromTransformer ? TRANSFORMER_OUTPUT_INVALID : "Error converting FHIR to " + properties.getOutputFormat(), e);
         }
         return output;
+    }
+
+    /** Declare Profile and Fill In Fixed Values; the message comes back in the same format. */
+    private String applyProfile(String message, boolean fromTransformer) throws MessageSerializerException {
+        FhirEngine engine = engine("apply the profile");
+        try {
+            return engine.applyProfile(message, properties.getDeclareProfile(), properties.getFixedValuesProfile(), properties.engineOptions(),
+                    properties.isPrettyPrint());
+        } catch (IllegalStateException e) {
+            // The profile is missing or does not fit the message.
+            throw error("Cannot apply the profile", e);
+        } catch (Exception e) {
+            throw error(fromTransformer ? TRANSFORMER_OUTPUT_INVALID : "Cannot apply the profile", e);
+        }
     }
 
     // ------------------------------------------------------------------ validation

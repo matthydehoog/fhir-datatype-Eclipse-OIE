@@ -62,6 +62,8 @@ public class FhirSerializationProperties extends SerializationProperties {
     private FailOn failOn = FailOn.Errors;
     private String profiles = "";
     private String requiredProfile = "";
+    private String declareProfile = "";
+    private boolean fillFixedValues = false;
     private UnknownCodeSystems unknownCodeSystems = UnknownCodeSystems.Warning;
     private Boolean anyExtensionsAllowed = Boolean.TRUE;
     private String terminologyServer = "";
@@ -83,6 +85,8 @@ public class FhirSerializationProperties extends SerializationProperties {
         p.put("failOn", new DataTypePropertyDescriptor(getFailOn(), "Invalid When", "Errors: a message is invalid when validation finds errors. Warnings: warnings make it invalid too.", PropertyEditorType.OPTION, FailOn.values()));
         p.put("profiles", new DataTypePropertyDescriptor(getProfiles(), "Profile Packages", "Files or folders on the server with profiles to validate against, separated by ';'. A folder is read with its subfolders. Accepted: FHIR packages (.tgz, as downloaded from packages.fhir.org or simplifier.net, e.g. nictiz.fhir.nl.r4.zib2020 with its dependencies) and StructureDefinition, ValueSet and CodeSystem files (.json or .xml). A resource is validated against the profiles in its meta.profile.", PropertyEditorType.STRING));
         p.put("requiredProfile", new DataTypePropertyDescriptor(getRequiredProfile(), "Required Profile", "The canonical URL of a profile every message must conform to, whatever its meta.profile says, for example http://nictiz.nl/fhir/StructureDefinition/nl-core-Patient. Leave empty to only use meta.profile.", PropertyEditorType.STRING));
+        p.put("declareProfile", new DataTypePropertyDescriptor(getDeclareProfile(), "Declare Profile", "Outbound: the canonical URL of a profile to add to meta.profile of the outbound message, unless it is there already, for example http://nictiz.nl/fhir/StructureDefinition/nl-core-Patient. The receiver then knows which profile the message follows; with Validate Outbound it is also validated against it. For a Bundle it goes on the Bundle itself. Leave empty to leave meta.profile as the transformer made it.", PropertyEditorType.STRING));
+        p.put("fillFixedValues", new DataTypePropertyDescriptor(isFillFixedValues(), "Fill In Fixed Values", "Outbound: if checked, the fixed and pattern values of the Declare Profile (or else the Required Profile), such as a prescribed identifier.system, are added where the outbound message lacks them. A value is only added where its parent exists (a system goes into each identifier there is, no identifier is made for it), an element the transformer set is never changed, and values inside slices are not filled in. The profile must be in the Profile Packages.", PropertyEditorType.BOOLEAN));
         p.put("unknownCodeSystems", new DataTypePropertyDescriptor(getUnknownCodeSystems(), "Unknown Code Systems", "How a code from a code system the validator does not know is reported (for example SNOMED CT or LOINC, which are not part of the specification). Warning is usual; use Error to require every code to be checked, together with a terminology server.", PropertyEditorType.OPTION, UnknownCodeSystems.values()));
         p.put("anyExtensionsAllowed", new DataTypePropertyDescriptor(isAnyExtensionsAllowed(), "Allow Unknown Extensions", "If checked, extensions whose definition the validator does not know are accepted. If not checked, they are errors.", PropertyEditorType.BOOLEAN));
         p.put("terminologyServer", new DataTypePropertyDescriptor(getTerminologyServer(), "Terminology Server", "Optional base URL of a FHIR terminology server (for example the Nationale Terminologieserver) to check codes the validator cannot check itself. Every such code is a call to the server. Leave empty to validate offline.", PropertyEditorType.STRING));
@@ -129,6 +133,12 @@ public class FhirSerializationProperties extends SerializationProperties {
         }
         if (properties.get("requiredProfile") != null) {
             requiredProfile = properties.get("requiredProfile").toString();
+        }
+        if (properties.get("declareProfile") != null) {
+            declareProfile = properties.get("declareProfile").toString();
+        }
+        if (properties.get("fillFixedValues") != null) {
+            fillFixedValues = toBoolean(properties.get("fillFixedValues"));
         }
         if (properties.get("unknownCodeSystems") != null) {
             unknownCodeSystems = toEnum(UnknownCodeSystems.class, properties.get("unknownCodeSystems"));
@@ -274,6 +284,40 @@ public class FhirSerializationProperties extends SerializationProperties {
         this.requiredProfile = requiredProfile;
     }
 
+    public String getDeclareProfile() {
+        return declareProfile == null ? "" : declareProfile.trim();
+    }
+
+    public void setDeclareProfile(String declareProfile) {
+        this.declareProfile = declareProfile;
+    }
+
+    public boolean isFillFixedValues() {
+        return fillFixedValues;
+    }
+
+    public void setFillFixedValues(boolean fillFixedValues) {
+        this.fillFixedValues = fillFixedValues;
+    }
+
+    /** The profile whose fixed values are filled in: Declare Profile, else Required Profile; empty when off. */
+    public String getFixedValuesProfile() {
+        if (!isFillFixedValues()) {
+            return "";
+        }
+        return !getDeclareProfile().isEmpty() ? getDeclareProfile() : getRequiredProfile().trim();
+    }
+
+    /** Whether this data type builds a validator: for validation, or to read the profile of Fill In Fixed Values. */
+    public boolean usesValidator() {
+        return isValidateInbound() || isValidateOutbound() || !getFixedValuesProfile().isEmpty();
+    }
+
+    /** Whether outbound messages get a profile applied (Declare Profile or Fill In Fixed Values). */
+    public boolean appliesProfile() {
+        return !getDeclareProfile().isEmpty() || !getFixedValuesProfile().isEmpty();
+    }
+
     public UnknownCodeSystems getUnknownCodeSystems() {
         return unknownCodeSystems == null ? UnknownCodeSystems.Warning : unknownCodeSystems;
     }
@@ -329,6 +373,8 @@ public class FhirSerializationProperties extends SerializationProperties {
         purged.put("failOn", getFailOn());
         purged.put("profilesSet", !getProfiles().isEmpty());
         purged.put("requiredProfileSet", !getRequiredProfile().isEmpty());
+        purged.put("declareProfileSet", !getDeclareProfile().isEmpty());
+        purged.put("fillFixedValues", isFillFixedValues());
         purged.put("unknownCodeSystems", getUnknownCodeSystems());
         purged.put("anyExtensionsAllowed", isAnyExtensionsAllowed());
         purged.put("terminologyServerSet", !getTerminologyServer().isEmpty());

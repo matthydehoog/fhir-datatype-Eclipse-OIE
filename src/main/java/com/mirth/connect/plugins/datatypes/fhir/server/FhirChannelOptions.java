@@ -23,7 +23,7 @@ final class FhirChannelOptions {
 
     private FhirChannelOptions() {}
 
-    /** The options of every FHIR data type with validation in these channels. */
+    /** The options of every FHIR data type with validation (or Fill In Fixed Values) in these channels. */
     static List<Map<String, String>> validatorOptions(Collection<Channel> channels) {
         List<Map<String, String>> options = new ArrayList<>();
         for (Channel channel : channels) {
@@ -49,7 +49,7 @@ final class FhirChannelOptions {
     private static void add(List<Map<String, String>> options, DataTypeProperties properties) {
         if (properties instanceof FhirDataTypeProperties) {
             FhirSerializationProperties p = (FhirSerializationProperties) properties.getSerializationProperties();
-            if (p != null && (p.isValidateInbound() || p.isValidateOutbound())) {
+            if (p != null && p.usesValidator()) {
                 options.add(p.engineOptions());
             }
         }

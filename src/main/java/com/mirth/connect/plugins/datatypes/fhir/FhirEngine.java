@@ -54,6 +54,20 @@ public interface FhirEngine {
     /** FHIR JSON written again in the order of the specification. Fails on properties that are not in the specification. */
     String reorderJson(String json, String fhirVersion, boolean pretty) throws Exception;
 
+    /**
+     * A resource (JSON or XML with namespace, returned in the same format) with a profile applied.
+     * With {@code fixedValuesProfile}, the fixed and pattern values of that profile (outside slices)
+     * are filled in where they are missing and their parent exists; present elements are never
+     * changed. The profile is looked up in the Profile Packages of {@code options} and the
+     * specification, through the validator of these options. With {@code declareProfile}, that URL
+     * is added to meta.profile unless it is there already. Either may be empty.
+     *
+     * @throws IllegalStateException when the profile is not found or is for another resource type
+     */
+    default String applyProfile(String resource, String declareProfile, String fixedValuesProfile, Map<String, String> options, boolean pretty) throws Exception {
+        throw new UnsupportedOperationException("applyProfile"); // added in 1.7.0; a default so other implementations still compile
+    }
+
     /** Builds the validator for these options ahead of the first message; loading the specification takes a few seconds. */
     void warmUp(Map<String, String> options);
 

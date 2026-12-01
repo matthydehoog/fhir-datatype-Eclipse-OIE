@@ -173,13 +173,21 @@ inbound message (FHIR JSON or XML)
    └─ without steps:
          transformWithoutSerializing()  refuse DOCTYPE, reject if invalid, encode(fromTransformer = false)
 
-encode():  outbound validation (optional, always rejects)
+encode():  apply the profile (Declare Profile / Fill In Fixed Values, only on the server)
+           outbound validation (optional, always rejects)
            XML  → JSON  HAPI toJson
            JSON → XML   HAPI toXml
            XML  → XML   HAPI reorderXml, only after a transformer and only on the server
            JSON → JSON  HAPI reorderJson, only after a transformer and only on the server
            otherwise    unchanged
 ```
+
+**Profiles on outbound messages (1.7.0, issue #24).** When *Declare Profile* or *Fill In Fixed Values* is set, `encode()` first calls `FhirEngine.applyProfile`, which parses the message with HAPI (strict), fills in values and adds `meta.profile`, and writes it in the same format; validation and conversion follow as before. It runs before outbound validation, so *Validate Outbound* checks the declared profile. `isSerializationRequired(false)` is true with either property, like with *Validate Outbound*.
+
+- The profile for fixed values is read from the support chain of the validator for the connector's options (`CachedValidator.chain`), so *Profile Packages* and the specification are found the same way as for validation, and `usesValidator()` keeps that validator during deploy (`FhirChannelOptions`) and warms it up. The values are read once per profile and validator (`CachedValidator.profileValues`).
+- A profile without a snapshot gets one from `generateSnapshot` on a **copy** of the StructureDefinition: generating from the shared instance made the validator fail afterwards with *"has no snapshot"*.
+- `ProfileValues` reads `fixed[x]` / `pattern[x]` from the snapshot by reflection (`getSnapshot`, `getElement`, `getFixed`, ...), so the R4, R4B and R5 model classes all work, and fills them with HAPI's runtime definitions. It skips elements with `:` in their id (slices), the root element (the resource itself) and elements below a `[x]` element, never overwrites (the child accessor returns a value), and creates no parents (it only visits `terser.getValues(parentPath)`). A primitive is created as the target element's type from its text, because a profile's `fixedCode` is a `CodeType` and the element may be an `Enumeration`.
+- `FhirEngine.applyProfile` is a default method that throws, so other implementations of the interface still compile.
 
 **Transformer Format JSON.** OIE normally fixes a data type's transformer format (`DataTypeDelegate.getDefaultSerializationType`), but `DataTypeFactory` first asks `SerializationProperties.getSerializationType()` of the inbound properties, which `FhirSerializationProperties` overrides. The engine then calls `toJSON`, and its `JavaScriptBuilder` wraps the steps in `msg = JSON.parse(...)` and `JSON.stringify(msg)`. For the outbound side the engine asks `DeserializationProperties`, which this data type does not have, so it stays XML and calls `fromXML` with the JSON: `fromXML` detects that and hands it to `fromJSON`. On outbound properties `getSerializationType()` only decides the template (`tmp`), as `DataTypeFactory` uses the serialization properties for the template type.
 

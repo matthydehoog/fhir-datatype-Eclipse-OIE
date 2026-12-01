@@ -80,6 +80,8 @@ Set the data type to **FHIR** under *Set Data Types* in the channel's Summary ta
 | Invalid When | Errors | *Errors*, or *Warnings* to treat warnings as invalid too. |
 | Profile Packages | empty | Files or folders on the server with profiles, separated by `;`. |
 | Required Profile | empty | Canonical URL every message must conform to, in addition to its `meta.profile`. |
+| Declare Profile | empty | Outbound: canonical URL added to `meta.profile` of the outbound message, unless it is already there. See [Profiles on outbound messages](#profiles-on-outbound-messages). |
+| Fill In Fixed Values | off | Outbound: adds the fixed and pattern values of the *Declare Profile* (or else the *Required Profile*) that the message is missing. |
 | Unknown Code Systems | Warning | How codes from code systems the validator does not know (SNOMED CT, LOINC, ...) are reported. |
 | Allow Unknown Extensions | on | Accept extensions whose definition is unknown. |
 | Terminology Server | empty | Optional FHIR terminology server for codes the validator cannot check offline. |
@@ -190,6 +192,19 @@ Packages and profiles must be for the channel's *FHIR Version*: the `fhirVersion
 A resource is validated against the profiles in its `meta.profile`. Set *Required Profile* to validate every message against one profile, for example `http://nictiz.nl/fhir/StructureDefinition/nl-core-Patient`. An unknown profile is an error.
 
 Profiles are loaded once per combination of settings and kept in memory; restart the channel after changing the files.
+
+### Profiles on outbound messages
+
+Two properties of the outbound side apply a profile to the message the connector sends. Set them on the outbound properties of the connector whose output it is (the source's outbound properties for the message the destinations receive, a destination's outbound properties for the message it sends).
+
+- **Declare Profile**: the canonical URL is added to `meta.profile`, once: a profile that is already there is not added again, and other profiles stay. For a Bundle it goes on the Bundle itself, not on its entries. The receiver then knows which profile the message follows, and with *Validate Outbound* the message is validated against it, so a message that does not conform is rejected before it leaves.
+- **Fill In Fixed Values**: the values the profile prescribes with `fixed[x]` or `pattern[x]` (for example a fixed `identifier.system` or a `code` pattern) are added where the message lacks them. The profile is that of *Declare Profile*, or *Required Profile* when nothing is declared, and must be in *Profile Packages* (or be a profile of the specification itself). The rules:
+  - An element the transformer set is never changed, also when its value differs from the profile; *Validate Outbound* reports that.
+  - A value is only added where its parent exists: a fixed `identifier.system` goes into every identifier the message has, but no identifier is made for it.
+  - Values inside slices (such as the `system` of an `identifier:bsn` slice) are not filled in, because which repetition belongs to a slice is decided by the very values that are missing. Set those in the transformer.
+  - A profile for another resource type than the message is an error.
+
+Both are applied after the transformer and before *Validate Outbound*, also when the connector has no transformer. Mapping the source to FHIR stays the transformer's work; the profile only fills in what is fixed.
 
 <a href="docs/images/fhir-properties-profiles.png"><img src="docs/images/fhir-properties-profiles-crop.png" alt="Profile Packages, Required Profile, Unknown Code Systems, Allow Unknown Extensions and Terminology Server in the Set Data Types dialog"></a>
 

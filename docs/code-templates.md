@@ -1,6 +1,6 @@
 # Code templates
 
-Since 1.2.0 the FHIR Data Type adds a **FHIR Functions** category to the reference list of the script editors. It holds 16 ready-made snippets for working with FHIR in a channel: validating and converting with `FhirTools`, reading the result of the inbound validation, and E4X patterns for FHIR XML. They come with the plugin; there is nothing to import in the Swing Administrator.
+Since 1.2.0 the FHIR Data Type adds a **FHIR Functions** category to the reference list of the script editors. It holds 17 ready-made snippets for working with FHIR in a channel: validating, converting and making templates with `FhirTools`, reading the result of the inbound validation, and E4X patterns for FHIR XML. They come with the plugin; there is nothing to import in the Swing Administrator.
 
 ## Using them
 

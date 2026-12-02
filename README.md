@@ -282,7 +282,7 @@ Optional elements are left out, so a profile that requires little gives a small 
 
 ### Reference list
 
-The script editors' reference list has a **FHIR Functions** category with 16 drag-and-drop snippets: `FhirTools` (validate, also against a profile; walk through the issues; convert XML to JSON and back), the inbound validation variables (`fhirValid`, `fhirIssueCount`, `fhirIssues`, `fhirOperationOutcome`) with a filter rule for invalid messages, and E4X patterns for FHIR XML. In the web administrator, import [`examples/fhir-functions-code-templates.xml`](examples/fhir-functions-code-templates.xml) to get them.
+The script editors' reference list has a **FHIR Functions** category with 17 drag-and-drop snippets: `FhirTools` (validate, also against a profile; walk through the issues; convert XML to JSON and back; make a template from a profile), the inbound validation variables (`fhirValid`, `fhirIssueCount`, `fhirIssues`, `fhirOperationOutcome`) with a filter rule for invalid messages, and E4X patterns for FHIR XML. In the web administrator, import [`examples/fhir-functions-code-templates.xml`](examples/fhir-functions-code-templates.xml) to get them.
 
 <a href="docs/images/fhir-webadmin-reference.png"><img src="docs/images/fhir-webadmin-reference-crop.png" alt="The Reference tab of a transformer step in the Web Administrator, with Category FHIR Functions and its templates"></a>
 

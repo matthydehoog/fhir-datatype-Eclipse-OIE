@@ -33,6 +33,7 @@ These are *drag-and-drop* templates: they insert code once and are never added t
 | Read FHIR validation issues | Loops over `result.getProblems()` | Each issue is a map with `severity`, `location`, `line`, `column`, `message` and `messageId`. `getProblems()` leaves out information messages, `getIssues()` returns all. |
 | Convert FHIR XML to JSON | `FhirTools.toJson(msg.toString())` | Nothing. XML with or without the FHIR namespace is accepted. |
 | Convert FHIR JSON to XML | `FhirTools.toXml(json)` | Provide `json`. The result has the FHIR namespace; mind that if you parse it with `new XML(...)`. |
+| Make a template from a FHIR profile | `FhirTools.template(profileUrl, packages)`, logged | The profile and packages, as for validation. Copy the logged skeleton into the transformer's template and replace the placeholders; see the README, *A template from a profile*. `FhirTools.template(profileUrl, packages, 'R4', 'xml')` gives XML. |
 
 `validate` and `toJson` accept FHIR JSON and FHIR XML with or without the namespace, so `msg.toString()` works in a transformer with *Strip Namespaces* on. Positions in the issues refer to the text you validated: for `msg.toString()` that is the transformer XML, not the message as it came in.
 

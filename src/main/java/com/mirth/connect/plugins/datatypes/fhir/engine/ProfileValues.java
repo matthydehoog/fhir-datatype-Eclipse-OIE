@@ -138,7 +138,7 @@ final class ProfileValues {
      * A copy of the value as the element's own type. A primitive is made anew from its text: the
      * profile has, for example, a CodeType where the element is an Enumeration (Identifier.use).
      */
-    private static IBase valueFor(BaseRuntimeChildDefinition child, String name, IBase value) throws ReflectiveOperationException {
+    static IBase valueFor(BaseRuntimeChildDefinition child, String name, IBase value) throws ReflectiveOperationException {
         if (value instanceof IPrimitiveType) {
             BaseRuntimeElementDefinition<?> target = child.getChildByName(name);
             if (target != null) {
@@ -152,7 +152,7 @@ final class ProfileValues {
         return (IBase) call(value, "copy");
     }
 
-    private static Object call(Object target, String method) throws ReflectiveOperationException {
+    static Object call(Object target, String method) throws ReflectiveOperationException {
         Method m = target.getClass().getMethod(method);
         return m.invoke(target);
     }

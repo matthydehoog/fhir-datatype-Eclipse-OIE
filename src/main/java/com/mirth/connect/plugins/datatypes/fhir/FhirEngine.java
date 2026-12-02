@@ -68,6 +68,18 @@ public interface FhirEngine {
         throw new UnsupportedOperationException("applyProfile"); // added in 1.7.0; a default so other implementations still compile
     }
 
+    /**
+     * A skeleton resource of a profile, to use as a transformer template: its required elements
+     * (min 1 or more), fixed and pattern values, and required slices, with a placeholder value
+     * where the profile does not prescribe one, and the profile in meta.profile. The profile is
+     * looked up as for {@link #applyProfile}.
+     *
+     * @throws IllegalStateException when the profile is not found
+     */
+    default String profileTemplate(String profile, Map<String, String> options, boolean xml, boolean pretty) throws Exception {
+        throw new UnsupportedOperationException("profileTemplate"); // added in 1.7.0
+    }
+
     /** Builds the validator for these options ahead of the first message; loading the specification takes a few seconds. */
     void warmUp(Map<String, String> options);
 

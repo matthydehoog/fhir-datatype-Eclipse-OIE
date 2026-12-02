@@ -164,6 +164,36 @@ public final class HapiFhirEngine implements FhirEngine {
     ProfileValues profileValues(Map<String, String> options, String url) {
         CachedValidator cached = cachedValidator(options);
         return cached.profileValues.computeIfAbsent(url, u -> {
+            try {
+                return ProfileValues.of(u, snapshot(cached, u));
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("Could not read profile " + u + ": " + e.getMessage(), e);
+            }
+        });
+    }
+
+    @Override
+    public String profileTemplate(String profile, Map<String, String> options, boolean xml, boolean pretty) throws Exception {
+        return withEngineClassLoader(() -> {
+            String url = profile == null ? "" : profile.trim();
+            if (url.isEmpty()) {
+                throw new IllegalArgumentException("Give the canonical URL of a profile.");
+            }
+            CachedValidator cached = cachedValidator(options);
+            IBaseResource definition = snapshot(cached, url);
+            FhirContext ctx = context(options.get(FHIR_VERSION));
+            IBaseResource template = ProfileTemplate.build(ctx, url, definition, u -> snapshot(cached, u));
+            IParser out = xml ? ctx.newXmlParser() : ctx.newJsonParser();
+            return out.setPrettyPrint(pretty).encodeResourceToString(template);
+        });
+    }
+
+    /**
+     * The StructureDefinition of a profile with its snapshot, from the validator's support chain
+     * (which has the Profile Packages of its options and the specification); kept per validator.
+     */
+    private IBaseResource snapshot(CachedValidator cached, String url) {
+        return cached.snapshots.computeIfAbsent(url, u -> {
             IValidationSupport chain = cached.chain;
             IBaseResource definition = chain.fetchStructureDefinition(u);
             if (definition == null) {
@@ -182,7 +212,7 @@ public final class HapiFhirEngine implements FhirEngine {
                     }
                     definition = generated;
                 }
-                return ProfileValues.of(u, definition);
+                return definition;
             } catch (ReflectiveOperationException e) {
                 throw new IllegalStateException("Could not read profile " + u + ": " + e.getMessage(), e);
             }
@@ -263,6 +293,8 @@ public final class HapiFhirEngine implements FhirEngine {
         final FhirVersionEnum version;
         /** The validator's support chain, with the Profile Packages; Fill In Fixed Values reads profiles from it. */
         final IValidationSupport chain;
+        /** Profiles with their snapshot, per URL. */
+        final Map<String, IBaseResource> snapshots = new ConcurrentHashMap<>();
         /** Fixed and pattern values per profile URL. */
         final Map<String, ProfileValues> profileValues = new ConcurrentHashMap<>();
         volatile long lastUsed = System.currentTimeMillis();

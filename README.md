@@ -262,6 +262,24 @@ var json = FhirTools.toJson(msg.toString()); // transformer XML to JSON
 
 `FhirTools.validate(resource, requiredProfile, profilePackages)` validates against your own profiles. The functions use R4; for R4B or R5 add the version as last argument: `FhirTools.validate(resource, requiredProfile, profilePackages, 'R5')`, `FhirTools.toJson(xml, 'R5')`, `FhirTools.toXml(json, 'R5')`. `validate` and `toJson` accept FHIR XML with or without the FHIR namespace, so `msg.toString()` works in a transformer with *Strip Namespaces* on.
 
+### A template from a profile
+
+`FhirTools.template(profile, profilePackages)` builds a skeleton resource of a profile, to paste into the inbound or outbound template of a transformer, so the message tree shows what the profile requires:
+
+```javascript
+var FhirTools = Packages.com.mirth.connect.plugins.datatypes.fhir.FhirTools;
+logger.info(FhirTools.template('http://example.org/fhir/StructureDefinition/my-patient', 'C:/fhir/packages'));
+```
+
+Run it once (in a deploy script, for example), copy the result from the server log into the template field, and replace the placeholders. The template has:
+
+- the elements with a minimum of 1 or more, and the fixed and pattern values of the profile;
+- one repetition of each required slice, with its pattern (such as the `system` of a required BSN identifier); a required extension with its url and, from its own definition, a value or sub-extension;
+- a placeholder where the profile prescribes no value: the element name for text (`"family": "family"`), `2000-01-01` for a date, the first code of a fixed code list (`"gender": "male"`), and so on; a data type the profile says nothing more about gets its usual parts (an Identifier a `system` and `value`);
+- the profile in `meta.profile`.
+
+Optional elements are left out, so a profile that requires little gives a small template: Nictiz `nl-core-Patient` requires nothing and gives only `meta.profile`. Constraints in the profile of a data type (such as the extensions nl-core requires on given names) are not followed. More arguments: the FHIR version and the format, `FhirTools.template(profile, packages, 'R4', 'xml')`; a profile of the specification itself needs no packages: `FhirTools.template('http://hl7.org/fhir/StructureDefinition/bodyweight')`. It runs on the server only, like all of `FhirTools`. Templates are not validated when the message tree is built, neither in the Swing Administrator nor in the web administrator (from 1.7.0), so placeholders and a profile the channel does not load are fine there.
+
 ### Reference list
 
 The script editors' reference list has a **FHIR Functions** category with 16 drag-and-drop snippets: `FhirTools` (validate, also against a profile; walk through the issues; convert XML to JSON and back), the inbound validation variables (`fhirValid`, `fhirIssueCount`, `fhirIssues`, `fhirOperationOutcome`) with a filter rule for invalid messages, and E4X patterns for FHIR XML. In the web administrator, import [`examples/fhir-functions-code-templates.xml`](examples/fhir-functions-code-templates.xml) to get them.

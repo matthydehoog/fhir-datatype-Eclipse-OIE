@@ -20,6 +20,13 @@
     <!-- Must match the engine you deploy to. -->
     <oie.version>4.6.0</oie.version>
     <hapi.version>8.12.1</hapi.version>
+    <!--
+      Newer than what HAPI brings, for security fixes (osv-scanner on the zip, 2026-12-02):
+      Jackson 2.21.6 (GHSA-p6pp-m3f8-5c89, -7hhh-6rmp-j9qf, -cxp5-3px4-pw24, -wv8q-qhhj-9h54) and
+      Guava 33.2.1 (GHSA-xxph-c9ww-hj94). Drop a pin once HAPI brings that version or newer.
+    -->
+    <jackson.version>2.21.9</jackson.version>
+    <guava.version>33.8.0-jre</guava.version>
     <!-- The engine's Log4j (server-lib/log4j). -->
     <log4j.version>2.25.3</log4j.version>
     <!--
@@ -32,6 +39,23 @@
     <sign.storetype>PKCS12</sign.storetype>
     <sign.tsa>http://timestamp.digicert.com</sign.tsa>
   </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>com.fasterxml.jackson</groupId>
+        <artifactId>jackson-bom</artifactId>
+        <version>${jackson.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>com.google.guava</groupId>
+        <artifactId>guava</artifactId>
+        <version>${guava.version}</version>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
 
   <dependencies>
     <!--

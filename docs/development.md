@@ -321,6 +321,8 @@ Versions that must match the engine:
 
 **Updating HAPI FHIR:** change `hapi.version`, run `mvn clean package`, and check the security advisories for HAPI FHIR and `org.hl7.fhir.core` (see the README's XXE section, which names the versions). `LazySpecificationSupport` copies the file lists of HAPI's `DefaultProfileValidationSupportBundleStrategy` (R4, R4B) and `DefaultProfileValidationSupportNpmStrategy` (R5): compare them with the new HAPI version (the package names contain versions, such as `hl7.terminology-5.1.0.tgz`). `LazySpecificationTest` fails when the results drift apart, and `LazySpecificationSupport.load` refuses to start when a file is missing altogether.
 
+**Security pins:** `jackson.version` and `guava.version` in `pom.xml` override the versions HAPI brings, because those had known vulnerabilities (Jackson 2.21.6, Guava 33.2.1; found with `osv-scanner scan source -r <unpacked zip> --x-plugins java/archive`, which reads the jars in `lib/`). When updating HAPI, check the versions it brings (`mvn dependency:tree -Dincludes=com.google.guava,com.fasterxml.jackson.core`) and drop a pin once HAPI brings the same or a newer version; scan the zip again afterwards.
+
 ## Testing
 
 ```bash

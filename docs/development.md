@@ -229,7 +229,7 @@ System properties for development:
 1. `PrePopulatedValidationSupport` with the profiles from *Profile Packages*: `.tgz` NPM packages and single conformance resources (StructureDefinition, ValueSet, CodeSystem, ConceptMap, NamingSystem) in JSON or XML. Other resources in a package are skipped.
 2. `LazySpecificationSupport`: the specification of the chosen FHIR version (R4, R4B or R5), with the terminology read on demand (see *Memory* below). Before 1.5.1 this was HAPI's `DefaultProfileValidationSupport`.
 3. `CommonCodeSystemsTerminologyService`, `InMemoryTerminologyServerValidationSupport`, `SnapshotGeneratingValidationSupport`.
-4. `RemoteTerminologyServiceValidationSupport`, only when a terminology server is set.
+4. `RemoteTerminologyServiceValidationSupport`, only when a terminology server is set. Its client asks for JSON only (`HapiFhirEngine.JsonOnly`): HAPI's client accepts XML and JSON equally, and tx.fhir.org then answers in XML, which it serves only with an API token (HTTP 401 without one).
 5. `UnknownCodeSystemWarningValidationSupport` with the *Unknown Code Systems* severity.
 
 The instance validator refuses unknown profiles, accepts unknown extensions when the property says so, and ignores best-practice warnings (such as dom-6, "should have narrative"), which would flag nearly every message.
@@ -309,7 +309,7 @@ Versions that must match the engine:
 
 **R4B needs the R4 resources.** `LazySpecificationSupport`, like HAPI, takes the v2 and v3 code tables for R4B from `hapi-fhir-validation-resources-r4`. Keep that library, also if R4 itself were ever dropped.
 
-**Updating HAPI FHIR:** change `hapi.version`, run `mvn clean package`, and check the security advisories for HAPI FHIR and `org.hl7.fhir.core` (see the README's XXE section, which names the versions). `LazySpecificationSupport` copies the file lists of HAPI's `DefaultProfileValidationSupportBundleStrategy` (R4, R4B) and `DefaultProfileValidationSupportNpmStrategy` (R5): compare them with the new HAPI version (the package names contain versions, such as `hl7.terminology-5.1.0.tgz`). `LazySpecificationTest` fails when the results drift apart, and `LazySpecificationSupport.load` refuses to start when a file is missing altogether.
+**Updating HAPI FHIR:** change `hapi.version`, run `mvn clean package`, and check the security advisories for HAPI FHIR and `org.hl7.fhir.core` (see the README's XXE section, which names the versions). The pom pins some libraries HAPI brings in (`jackson.version`, `guava.version`, `opentelemetry.version`), because the versions HAPI asks for had advisories; Dependabot does not see HAPI's own dependencies. Check every jar that ends up in `target/lib` against [OSV](https://osv.dev) (for example with `mvn dependency:list -DincludeScope=runtime` and the OSV batch API), raise a pin when needed, and remove a pin once HAPI asks for a newer version itself. `LazySpecificationSupport` copies the file lists of HAPI's `DefaultProfileValidationSupportBundleStrategy` (R4, R4B) and `DefaultProfileValidationSupportNpmStrategy` (R5): compare them with the new HAPI version (the package names contain versions, such as `hl7.terminology-5.1.0.tgz`). `LazySpecificationTest` fails when the results drift apart, and `LazySpecificationSupport.load` refuses to start when a file is missing altogether.
 
 ## Testing
 

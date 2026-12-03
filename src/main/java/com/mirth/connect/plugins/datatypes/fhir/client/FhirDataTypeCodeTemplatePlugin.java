@@ -94,6 +94,12 @@ public class FhirDataTypeCodeTemplatePlugin extends DataTypeCodeTemplatePlugin {
                 FHIR_TOOLS + "var xml = FhirTools.toXml(json);",
                 "Converts FHIR JSON to FHIR XML with the FHIR namespace. Use new XML(...) on the result to work on it with E4X. Uses R4; for R4B or R5 pass the version: FhirTools.toXml(json, 'R5')."));
 
+        templates.add(code("Make a template from a FHIR profile", everywhere,
+                FHIR_TOOLS
+                + "var template = FhirTools.template('http://example.org/fhir/StructureDefinition/my-patient', 'C:/fhir/packages');\n"
+                + "logger.info('Template of the profile:\\n' + template);",
+                "Builds a skeleton resource (FHIR JSON) of a profile: the elements it requires, its fixed and pattern values and its required slices, with placeholders where it prescribes no value, and the profile in meta.profile. Run it once (for example in the deploy script), copy the result from the server log into the inbound or outbound template of the transformer, and replace the placeholders. Optional arguments: the FHIR version (R4, R4B, R5) and the format ('json' or 'xml'): FhirTools.template(profile, packages, 'R4', 'xml'). For a profile of the specification itself, leave out the packages: FhirTools.template('http://hl7.org/fhir/StructureDefinition/bodyweight')."));
+
         // Validation results of the inbound data type
         templates.add(code("Is the FHIR message valid", connector, "$('fhirValid')",
                 "true or false: the result of the inbound validation, set also when Invalid Messages is on Accept."));

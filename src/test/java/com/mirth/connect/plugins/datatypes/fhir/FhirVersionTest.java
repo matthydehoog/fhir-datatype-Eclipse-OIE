@@ -146,7 +146,7 @@ public class FhirVersionTest {
         p.setProfiles(new File("src/test/resources/profiles").getAbsolutePath());
         String error = inboundError(p, PATIENT, new HashMap<>());
         assertTrue(String.valueOf(error), error != null
-                && error.contains("StructureDefinition patient-with-birthdate.json is for FHIR 4.0.1, but FHIR Version is R5 (5.0.0)"));
+                && error.matches("(?s).*StructureDefinition patient-[a-z-]+\\.json is for FHIR 4\\.0\\.1, but FHIR Version is R5 \\(5\\.0\\.0\\).*"));
     }
 
     @Test

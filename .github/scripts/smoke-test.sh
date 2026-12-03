@@ -11,6 +11,10 @@
 # each with the status and Content-Type the auto responder sets (${fhirHttpStatus},
 # ${fhirContentType} in the listener's response settings, #33).
 #
+# A second channel on SMOKE_LISTENER_PORT + 1 declares a profile on its outbound message and fills
+# in its fixed values (#24). The test reads the encoded message through the REST API, and checks
+# that Validate Outbound rejects a message whose identifier.system contradicts the profile.
+#
 # This covers what the unit tests cannot: the engine loads the extension (exact mirthVersion),
 # HAPI runs in the plugin's isolated lib/ class loader, and the heap is enough.
 #
@@ -27,8 +31,10 @@ java="${JAVA:-java}"
 http_port="${SMOKE_HTTP_PORT:-8080}"
 https_port="${SMOKE_HTTPS_PORT:-8443}"
 listener_port="${SMOKE_LISTENER_PORT:-8090}"
+profile_port="$((listener_port + 1))"
 password="smoke-test-admin-password"
 channel_id="5e0b7e5f-f41c-4d1e-9a6c-000000000001"
+profile_channel_id="5e0b7e5f-f41c-4d1e-9a6c-000000000002"
 work="${SMOKE_DIR:-$(mktemp -d)}"
 oie="${work}/oie"
 api="https://localhost:${https_port}/api"
@@ -112,27 +118,30 @@ o="$(native "${oie}")"
 # which must win over server-lib/rhino-*.jar. A wildcard lists jars in directory order, which
 # differs between Windows and Linux.
 cp="${o}/server-lib/mirth-client-core.jar${sep}${o}/server-lib/mirth-server.jar${sep}${o}/server-lib/*${sep}${o}/server-lib/donkey/*${sep}${o}/server-lib/commons/*${sep}${o}/server-lib/log4j/*${sep}${o}/extensions/http/*${sep}${o}/extensions/vm/*${sep}${o}/extensions/datatype-fhir/datatype-fhir-shared.jar"
-"${java}" -cp "${cp}" "$(native "${repo}/.github/smoke/SmokeChannel.java")" "${version}" "${listener_port}" "$(native "${work}/channel.xml")" > "${work}/generator.out" 2>&1 \
+"${java}" -cp "${cp}" "$(native "${repo}/.github/smoke/SmokeChannel.java")" "${version}" "${listener_port}" "$(native "${work}/channel.xml")" "${profile_port}" "$(native "${repo}/src/test/resources/profiles/patient-with-fixed-values.json")" "$(native "${work}/profile-channel.xml")" > "${work}/generator.out" 2>&1 \
   || { cat "${work}/generator.out" >&2; fail "could not generate the channel"; }
 
-code="$(curl_api -o "${work}/import.out" -w '%{http_code}' -X POST "${api}/channels" -H "Content-Type: application/xml" --data-binary "@${work}/channel.xml")"
-[ "${code}" = "200" ] || { cat "${work}/import.out" >&2; fail "channel import returned HTTP ${code}"; }
-code="$(curl_api -o "${work}/deploy.out" -w '%{http_code}' -X POST "${api}/channels/${channel_id}/_deploy")"
-[ "${code}" = "204" ] || [ "${code}" = "200" ] || { cat "${work}/deploy.out" >&2; fail "deploy returned HTTP ${code}"; }
-
-started=""
-for _ in $(seq 1 60); do
-  if curl_api -H "Accept: application/xml" "${api}/channels/${channel_id}/status" | grep -q "<state>STARTED</state>"; then started=1; break; fi
-  sleep 2
-done
-[ -n "${started}" ] || fail "the channel did not start"
-echo "Channel deployed"
+deploy() { # <channel xml> <channel id>
+  local code started=""
+  code="$(curl_api -o "${work}/import.out" -w '%{http_code}' -X POST "${api}/channels" -H "Content-Type: application/xml" --data-binary "@$1")"
+  [ "${code}" = "200" ] || { cat "${work}/import.out" >&2; fail "channel import returned HTTP ${code}"; }
+  code="$(curl_api -o "${work}/deploy.out" -w '%{http_code}' -X POST "${api}/channels/$2/_deploy")"
+  [ "${code}" = "204" ] || [ "${code}" = "200" ] || { cat "${work}/deploy.out" >&2; fail "deploy returned HTTP ${code}"; }
+  for _ in $(seq 1 60); do
+    if curl_api -H "Accept: application/xml" "${api}/channels/$2/status" | grep -q "<state>STARTED</state>"; then started=1; break; fi
+    sleep 2
+  done
+  [ -n "${started}" ] || fail "channel $2 did not start"
+  echo "Channel $2 deployed"
+}
+deploy "${work}/channel.xml" "${channel_id}"
+deploy "${work}/profile-channel.xml" "${profile_channel_id}"
 
 # ------------------------------------------------------------------ messages
 
 post() { # <name> <content type> <file> <expected status> <expected text> [expected content type]
   local status
-  status="$(curl -s -o "${work}/$1.response" -D "${work}/$1.headers" -w '%{http_code}' -X POST "http://localhost:${listener_port}/" \
+  status="$(curl -s -o "${work}/$1.response" -D "${work}/$1.headers" -w '%{http_code}' -X POST "http://localhost:${port:-${listener_port}}/" \
     -H "Content-Type: $2" --data-binary "@$3" --max-time 120)"
   if [ "${status}" != "$4" ] || ! grep -q "$5" "${work}/$1.response"; then
     echo "--- response" >&2; cat "${work}/$1.response" >&2; echo >&2
@@ -156,6 +165,34 @@ post patient-json application/fhir+json "${repo}/examples/patient.json" 200 '"re
 post patient-xml application/fhir+xml "${work}/patient.xml" 200 '<OperationOutcome' application/fhir+xml
 post invalid-patient application/fhir+json "${repo}/examples/patient-invalid.json" 400 'shoeSize' application/fhir+json
 post observation application/fhir+json "${work}/observation.json" 400 'Resource type Observation is not in Resource Types (Patient)' application/fhir+json
+
+# Declare Profile and Fill In Fixed Values (#24): checked in the source's encoded message, read through the API.
+cat > "${work}/patient-mrn.json" <<'JSON'
+{"resourceType":"Patient","identifier":[{"value":"123"}]}
+JSON
+cat > "${work}/patient-mrn.xml" <<'XML'
+<Patient xmlns="http://hl7.org/fhir"><identifier><value value="456"/></identifier></Patient>
+XML
+cat > "${work}/patient-other-system.json" <<'JSON'
+{"resourceType":"Patient","identifier":[{"system":"http://example.org/other","value":"789"}]}
+JSON
+sent() { # <name> <text>: the latest message of the profile channel, as stored by the engine, contains the text
+  curl_api -H "Accept: application/xml" "${api}/channels/${profile_channel_id}/messages?limit=1&includeContent=true" \
+    | sed -e 's/&quot;/"/g' -e 's/&amp;/\&/g' > "${work}/$1.message"
+  grep -qF "$2" "${work}/$1.message" || { head -c 4000 "${work}/$1.message" >&2; echo >&2; fail "$1: the stored message does not contain $2"; }
+}
+profile='"meta":{"profile":["http://example.org/fhir/StructureDefinition/patient-with-fixed-values"]}'
+port="${profile_port}" post profile-json application/fhir+json "${work}/patient-mrn.json" 200 'OperationOutcome'
+sent profile-json "${profile}"
+sent profile-json '{"use":"official","system":"http://example.org/fhir/NamingSystem/mrn","value":"123"}'
+port="${profile_port}" post profile-xml application/fhir+xml "${work}/patient-mrn.xml" 200 'OperationOutcome'
+sent profile-xml '{"use":"official","system":"http://example.org/fhir/NamingSystem/mrn","value":"456"}'
+# A system the transformer set is kept, so Validate Outbound rejects the message against the profile.
+status="$(curl -s -o "${work}/profile-other.response" -w '%{http_code}' -X POST "http://localhost:${profile_port}/" -H "Content-Type: application/fhir+json" \
+  --data-binary "@${work}/patient-other-system.json" --max-time 120)"
+[ "${status}" != "200" ] || { cat "${work}/profile-other.response" >&2; fail "profile-other: expected the outbound validation to reject it"; }
+sent profile-other 'The outbound FHIR message is invalid'
+echo "OK  profile-other: HTTP ${status}, rejected by Validate Outbound"
 
 if grep -E "FHIR engine is not available|NoClassDefFoundError|ClassNotFoundException|OutOfMemoryError" "${oie}/logs/mirth.log" "${work}/server.out" 2>/dev/null; then
   fail "the server log shows a class loading or memory problem"

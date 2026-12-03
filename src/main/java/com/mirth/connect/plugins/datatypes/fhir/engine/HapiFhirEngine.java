@@ -35,6 +35,7 @@ import org.hl7.fhir.common.hapi.validation.support.UnknownCodeSystemWarningValid
 import org.hl7.fhir.common.hapi.validation.support.ValidationSupportChain;
 import org.hl7.fhir.common.hapi.validation.validator.FhirInstanceValidator;
 import org.hl7.fhir.instance.model.api.IBaseResource;
+import org.hl7.fhir.instance.model.api.IPrimitiveType;
 import org.hl7.fhir.r5.utils.validation.constants.BestPracticeWarningLevel;
 import org.hl7.fhir.utilities.npm.NpmPackage;
 
@@ -44,8 +45,13 @@ import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.context.FhirVersionEnum;
 import ca.uhn.fhir.context.support.DefaultProfileValidationSupport;
 import ca.uhn.fhir.context.support.IValidationSupport;
+import ca.uhn.fhir.context.support.ValidationSupportContext;
 import ca.uhn.fhir.parser.IParser;
 import ca.uhn.fhir.parser.StrictErrorHandler;
+import ca.uhn.fhir.rest.api.Constants;
+import ca.uhn.fhir.rest.client.api.IClientInterceptor;
+import ca.uhn.fhir.rest.client.api.IHttpRequest;
+import ca.uhn.fhir.rest.client.api.IHttpResponse;
 import ca.uhn.fhir.validation.FhirValidator;
 import ca.uhn.fhir.validation.SingleValidationMessage;
 import ca.uhn.fhir.validation.ValidationOptions;
@@ -57,6 +63,24 @@ import ca.uhn.fhir.validation.ValidationResult;
  * safe. The specification itself is shared per version ({@link LazySpecificationSupport}).
  */
 public final class HapiFhirEngine implements FhirEngine {
+
+    /**
+     * Asks the terminology server for JSON only. HAPI's client accepts XML and JSON equally, and
+     * tx.fhir.org then answers in XML, which it serves only with an API token (HTTP 401 without one).
+     */
+    static final class JsonOnly implements IClientInterceptor {
+        static final String ACCEPT = "application/fhir+json;q=1.0, application/json+fhir;q=0.9";
+
+        @Override
+        public void interceptRequest(IHttpRequest request) {
+            request.removeHeaders(Constants.HEADER_ACCEPT);
+            request.addHeader(Constants.HEADER_ACCEPT, ACCEPT);
+        }
+
+        @Override
+        public void interceptResponse(IHttpResponse response) {
+        }
+    }
 
     /** Conformance resources taken from profile files and packages; examples and the like are skipped. */
     private static final Set<String> CONFORMANCE_TYPES = Set.of("StructureDefinition", "ValueSet", "CodeSystem", "ConceptMap", "NamingSystem");
@@ -123,6 +147,97 @@ public final class HapiFhirEngine implements FhirEngine {
             FhirContext ctx = context(fhirVersion);
             IBaseResource resource = strict(ctx.newJsonParser()).parseResource(json);
             return ctx.newJsonParser().setPrettyPrint(pretty).encodeResourceToString(resource);
+        });
+    }
+
+    @Override
+    public String applyProfile(String resource, String declareProfile, String fixedValuesProfile, Map<String, String> options, boolean pretty) throws Exception {
+        return withEngineClassLoader(() -> {
+            FhirContext ctx = context(options.get(FHIR_VERSION));
+            boolean xml = resource.trim().startsWith("<");
+            IBaseResource parsed = strict(xml ? ctx.newXmlParser() : ctx.newJsonParser()).parseResource(resource);
+            String fixed = fixedValuesProfile == null ? "" : fixedValuesProfile.trim();
+            if (!fixed.isEmpty()) {
+                profileValues(options, fixed).fill(ctx, parsed);
+            }
+            String declare = declareProfile == null ? "" : declareProfile.trim();
+            if (!declare.isEmpty()) {
+                declare(parsed, declare);
+            }
+            IParser out = xml ? ctx.newXmlParser() : ctx.newJsonParser();
+            return out.setPrettyPrint(pretty).encodeResourceToString(parsed);
+        });
+    }
+
+    /** Adds the profile to meta.profile, unless it is there already. */
+    private static void declare(IBaseResource resource, String profile) {
+        for (IPrimitiveType<String> existing : resource.getMeta().getProfile()) {
+            if (profile.equals(existing.getValue())) {
+                return;
+            }
+        }
+        resource.getMeta().addProfile(profile);
+    }
+
+    /**
+     * The fixed and pattern values of a profile, read once per validator from the validator's
+     * support chain (which has the Profile Packages of these options).
+     */
+    ProfileValues profileValues(Map<String, String> options, String url) {
+        CachedValidator cached = cachedValidator(options);
+        return cached.profileValues.computeIfAbsent(url, u -> {
+            try {
+                return ProfileValues.of(u, snapshot(cached, u));
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("Could not read profile " + u + ": " + e.getMessage(), e);
+            }
+        });
+    }
+
+    @Override
+    public String profileTemplate(String profile, Map<String, String> options, boolean xml, boolean pretty) throws Exception {
+        return withEngineClassLoader(() -> {
+            String url = profile == null ? "" : profile.trim();
+            if (url.isEmpty()) {
+                throw new IllegalArgumentException("Give the canonical URL of a profile.");
+            }
+            CachedValidator cached = cachedValidator(options);
+            IBaseResource definition = snapshot(cached, url);
+            FhirContext ctx = context(options.get(FHIR_VERSION));
+            IBaseResource template = ProfileTemplate.build(ctx, url, definition, u -> snapshot(cached, u));
+            IParser out = xml ? ctx.newXmlParser() : ctx.newJsonParser();
+            return out.setPrettyPrint(pretty).encodeResourceToString(template);
+        });
+    }
+
+    /**
+     * The StructureDefinition of a profile with its snapshot, from the validator's support chain
+     * (which has the Profile Packages of its options and the specification); kept per validator.
+     */
+    private IBaseResource snapshot(CachedValidator cached, String url) {
+        return cached.snapshots.computeIfAbsent(url, u -> {
+            IValidationSupport chain = cached.chain;
+            IBaseResource definition = chain.fetchStructureDefinition(u);
+            if (definition == null) {
+                throw new IllegalStateException("Profile " + u + " was not found. Add the package or StructureDefinition file with this profile to Profile Packages.");
+            }
+            try {
+                Object snapshot = definition.getClass().getMethod("getSnapshot").invoke(definition);
+                boolean hasSnapshot = snapshot != null && !((List<?>) snapshot.getClass().getMethod("getElement").invoke(snapshot)).isEmpty();
+                if (!hasSnapshot) {
+                    // From a copy: the validator generates its own snapshot from the shared definition,
+                    // and fails with "has no snapshot" when this one was generated from it first.
+                    IBaseResource copy = (IBaseResource) definition.getClass().getMethod("copy").invoke(definition);
+                    IBaseResource generated = chain.generateSnapshot(new ValidationSupportContext(chain), copy, u, null, null);
+                    if (generated == null) {
+                        throw new IllegalStateException("Could not generate the snapshot of profile " + u + ".");
+                    }
+                    definition = generated;
+                }
+                return definition;
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("Could not read profile " + u + ": " + e.getMessage(), e);
+            }
         });
     }
 
@@ -198,11 +313,18 @@ public final class HapiFhirEngine implements FhirEngine {
     private static final class CachedValidator {
         final FhirValidator validator;
         final FhirVersionEnum version;
+        /** The validator's support chain, with the Profile Packages; Fill In Fixed Values reads profiles from it. */
+        final IValidationSupport chain;
+        /** Profiles with their snapshot, per URL. */
+        final Map<String, IBaseResource> snapshots = new ConcurrentHashMap<>();
+        /** Fixed and pattern values per profile URL. */
+        final Map<String, ProfileValues> profileValues = new ConcurrentHashMap<>();
         volatile long lastUsed = System.currentTimeMillis();
 
-        CachedValidator(FhirValidator validator, FhirVersionEnum version) {
+        CachedValidator(FhirValidator validator, FhirVersionEnum version, IValidationSupport chain) {
             this.validator = validator;
             this.version = version;
+            this.chain = chain;
         }
     }
 
@@ -214,9 +336,13 @@ public final class HapiFhirEngine implements FhirEngine {
     }
 
     private FhirValidator validator(Map<String, String> options) {
+        return cachedValidator(options).validator;
+    }
+
+    private CachedValidator cachedValidator(Map<String, String> options) {
         CachedValidator cached = validators.computeIfAbsent(key(options), k -> build(options));
         cached.lastUsed = System.currentTimeMillis();
-        return cached.validator;
+        return cached;
     }
 
     /**
@@ -261,13 +387,16 @@ public final class HapiFhirEngine implements FhirEngine {
         supports.add(new SnapshotGeneratingValidationSupport(ctx));
         String terminologyServer = options.getOrDefault(TERMINOLOGY_SERVER, "").trim();
         if (!terminologyServer.isEmpty()) {
-            supports.add(new RemoteTerminologyServiceValidationSupport(ctx, terminologyServer));
+            RemoteTerminologyServiceValidationSupport remote = new RemoteTerminologyServiceValidationSupport(ctx, terminologyServer);
+            remote.addClientInterceptor(new JsonOnly());
+            supports.add(remote);
         }
         UnknownCodeSystemWarningValidationSupport unknown = new UnknownCodeSystemWarningValidationSupport(ctx);
         unknown.setNonExistentCodeSystemSeverity(severity(options.getOrDefault(UNKNOWN_CODE_SYSTEMS, "warning")));
         supports.add(unknown);
 
-        FhirInstanceValidator module = new FhirInstanceValidator(new ValidationSupportChain(supports));
+        ValidationSupportChain chain = new ValidationSupportChain(supports);
+        FhirInstanceValidator module = new FhirInstanceValidator(chain);
         module.setAnyExtensionsAllowed(!"false".equalsIgnoreCase(options.get(ANY_EXTENSIONS_ALLOWED)));
         module.setErrorForUnknownProfiles(true);
         // Recommendations such as dom-6 ("should have narrative") would flag nearly every message.
@@ -275,7 +404,7 @@ public final class HapiFhirEngine implements FhirEngine {
 
         FhirValidator validator = ctx.newValidator();
         validator.registerValidatorModule(module);
-        return new CachedValidator(validator, version);
+        return new CachedValidator(validator, version, chain);
     }
 
     /**

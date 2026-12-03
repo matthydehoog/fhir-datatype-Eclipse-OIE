@@ -31,7 +31,42 @@
     <sign.alias>x-connections</sign.alias>
     <sign.storetype>PKCS12</sign.storetype>
     <sign.tsa>http://timestamp.digicert.com</sign.tsa>
+    <!--
+      Libraries that HAPI FHIR brings in, pinned to versions without known advisories (the versions
+      HAPI asks for have them). Dependabot only sees what this pom declares, so these pins are what it
+      can update. Check them again after every HAPI update (docs/development.md, "Updating HAPI FHIR").
+    -->
+    <jackson.version>2.21.9</jackson.version>
+    <guava.version>33.8.0-jre</guava.version>
+    <opentelemetry.version>1.68.0</opentelemetry.version>
   </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <!-- jackson-core 2.21.6: CVE-2026-89425, CVE-2026-89407; jackson-databind 2.21.6: CVE-2026-91776, CVE-2026-91777. -->
+      <dependency>
+        <groupId>com.fasterxml.jackson</groupId>
+        <artifactId>jackson-bom</artifactId>
+        <version>${jackson.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <!-- guava 33.2.1: CVE-2026-102554. -->
+      <dependency>
+        <groupId>com.google.guava</groupId>
+        <artifactId>guava</artifactId>
+        <version>${guava.version}</version>
+      </dependency>
+      <!-- opentelemetry-api 1.62.0: CVE-2026-118259. -->
+      <dependency>
+        <groupId>io.opentelemetry</groupId>
+        <artifactId>opentelemetry-bom</artifactId>
+        <version>${opentelemetry.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
 
   <dependencies>
     <!--

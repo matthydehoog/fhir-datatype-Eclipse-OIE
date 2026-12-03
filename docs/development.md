@@ -229,7 +229,7 @@ System properties for development:
 1. `PrePopulatedValidationSupport` with the profiles from *Profile Packages*: `.tgz` NPM packages and single conformance resources (StructureDefinition, ValueSet, CodeSystem, ConceptMap, NamingSystem) in JSON or XML. Other resources in a package are skipped.
 2. `LazySpecificationSupport`: the specification of the chosen FHIR version (R4, R4B or R5), with the terminology read on demand (see *Memory* below). Before 1.5.1 this was HAPI's `DefaultProfileValidationSupport`.
 3. `CommonCodeSystemsTerminologyService`, `InMemoryTerminologyServerValidationSupport`, `SnapshotGeneratingValidationSupport`.
-4. `RemoteTerminologyServiceValidationSupport`, only when a terminology server is set.
+4. `RemoteTerminologyServiceValidationSupport`, only when a terminology server is set. Its client asks for JSON only (`HapiFhirEngine.JsonOnly`): HAPI's client accepts XML and JSON equally, and tx.fhir.org then answers in XML, which it serves only with an API token (HTTP 401 without one).
 5. `UnknownCodeSystemWarningValidationSupport` with the *Unknown Code Systems* severity.
 
 The instance validator refuses unknown profiles, accepts unknown extensions when the property says so, and ignores best-practice warnings (such as dom-6, "should have narrative"), which would flag nearly every message.

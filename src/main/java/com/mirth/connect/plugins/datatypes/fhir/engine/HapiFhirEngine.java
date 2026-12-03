@@ -46,6 +46,10 @@ import ca.uhn.fhir.context.support.DefaultProfileValidationSupport;
 import ca.uhn.fhir.context.support.IValidationSupport;
 import ca.uhn.fhir.parser.IParser;
 import ca.uhn.fhir.parser.StrictErrorHandler;
+import ca.uhn.fhir.rest.api.Constants;
+import ca.uhn.fhir.rest.client.api.IClientInterceptor;
+import ca.uhn.fhir.rest.client.api.IHttpRequest;
+import ca.uhn.fhir.rest.client.api.IHttpResponse;
 import ca.uhn.fhir.validation.FhirValidator;
 import ca.uhn.fhir.validation.SingleValidationMessage;
 import ca.uhn.fhir.validation.ValidationOptions;
@@ -57,6 +61,24 @@ import ca.uhn.fhir.validation.ValidationResult;
  * safe. The specification itself is shared per version ({@link LazySpecificationSupport}).
  */
 public final class HapiFhirEngine implements FhirEngine {
+
+    /**
+     * Asks the terminology server for JSON only. HAPI's client accepts XML and JSON equally, and
+     * tx.fhir.org then answers in XML, which it serves only with an API token (HTTP 401 without one).
+     */
+    static final class JsonOnly implements IClientInterceptor {
+        static final String ACCEPT = "application/fhir+json;q=1.0, application/json+fhir;q=0.9";
+
+        @Override
+        public void interceptRequest(IHttpRequest request) {
+            request.removeHeaders(Constants.HEADER_ACCEPT);
+            request.addHeader(Constants.HEADER_ACCEPT, ACCEPT);
+        }
+
+        @Override
+        public void interceptResponse(IHttpResponse response) {
+        }
+    }
 
     /** Conformance resources taken from profile files and packages; examples and the like are skipped. */
     private static final Set<String> CONFORMANCE_TYPES = Set.of("StructureDefinition", "ValueSet", "CodeSystem", "ConceptMap", "NamingSystem");
@@ -261,7 +283,9 @@ public final class HapiFhirEngine implements FhirEngine {
         supports.add(new SnapshotGeneratingValidationSupport(ctx));
         String terminologyServer = options.getOrDefault(TERMINOLOGY_SERVER, "").trim();
         if (!terminologyServer.isEmpty()) {
-            supports.add(new RemoteTerminologyServiceValidationSupport(ctx, terminologyServer));
+            RemoteTerminologyServiceValidationSupport remote = new RemoteTerminologyServiceValidationSupport(ctx, terminologyServer);
+            remote.addClientInterceptor(new JsonOnly());
+            supports.add(remote);
         }
         UnknownCodeSystemWarningValidationSupport unknown = new UnknownCodeSystemWarningValidationSupport(ctx);
         unknown.setNonExistentCodeSystemSeverity(severity(options.getOrDefault(UNKNOWN_CODE_SYSTEMS, "warning")));

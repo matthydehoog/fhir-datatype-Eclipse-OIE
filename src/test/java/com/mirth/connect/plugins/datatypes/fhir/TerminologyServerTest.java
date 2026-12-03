@@ -13,7 +13,7 @@ import java.util.Map;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
-/** The terminology server option, against the public server tx.fhir.org. Skipped without network, or when the server refuses with 401. */
+/** The terminology server option, against the public server tx.fhir.org. Skipped without network. */
 public class TerminologyServerTest {
 
     private static final String SERVER = "https://tx.fhir.org/r4";
@@ -61,9 +61,6 @@ public class TerminologyServerTest {
         // "CodeSystem is unknown and can't be validated". With the server, glucose passes and an
         // unknown code is an error.
         String valid = issues(engine.validate(observation("2345-7"), options));
-        // Since late 2026 tx.fhir.org answers code checks without credentials with 401 (metadata still
-        // works); the validator reports that as a warning. Nothing to test against then.
-        assumeTrue(SERVER + " refuses anonymous code checks: " + valid, !valid.contains("HTTP 401"));
         assertTrue(valid, valid.isEmpty());
 
         String unknown = issues(engine.validate(observation("99999-99"), options));

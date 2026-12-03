@@ -84,6 +84,47 @@ public final class FhirTools {
         return FhirEngineLoader.engine().toXml(json, version(fhirVersion).name(), true);
     }
 
+    /**
+     * A template of a profile from the FHIR specification (R4), for example
+     * http://hl7.org/fhir/StructureDefinition/bodyweight, as FHIR JSON. See the next method.
+     */
+    public static String template(String profile) throws Exception {
+        return template(profile, "", "R4", "json");
+    }
+
+    /** A template of a profile in your Profile Packages (R4), as FHIR JSON. See the last method. */
+    public static String template(String profile, String profiles) throws Exception {
+        return template(profile, profiles, "R4", "json");
+    }
+
+    /** As {@link #template(String, String)}, for FHIR version R4, R4B or R5. */
+    public static String template(String profile, String profiles, String fhirVersion) throws Exception {
+        return template(profile, profiles, fhirVersion, "json");
+    }
+
+    /**
+     * A skeleton resource of a profile, to use as the inbound or outbound template of a
+     * transformer: the elements the profile requires, its fixed and pattern values and its
+     * required slices, with a placeholder where it prescribes no value, and the profile in
+     * meta.profile. Replace the placeholders in the transformer.
+     *
+     * @param profile canonical URL of the profile
+     * @param profiles files and folders with profiles and packages, separated by ';', or empty for
+     *            the profiles of the specification itself
+     * @param fhirVersion R4, R4B or R5
+     * @param format json, or xml (with the FHIR namespace)
+     */
+    public static String template(String profile, String profiles, String fhirVersion, String format) throws Exception {
+        FhirSerializationProperties properties = new FhirSerializationProperties();
+        properties.setFhirVersion(version(fhirVersion));
+        properties.setProfiles(profiles == null ? "" : profiles);
+        String f = format == null ? "" : format.trim().toLowerCase();
+        if (!f.isEmpty() && !f.equals("json") && !f.equals("xml")) {
+            throw new IllegalArgumentException("Format " + format + " is not supported. Use json or xml.");
+        }
+        return FhirEngineLoader.engine().profileTemplate(profile, properties.engineOptions(), f.equals("xml"), true);
+    }
+
     private static FhirVersion version(String fhirVersion) {
         String name = fhirVersion == null ? "" : fhirVersion.trim().toUpperCase();
         if (name.isEmpty()) {

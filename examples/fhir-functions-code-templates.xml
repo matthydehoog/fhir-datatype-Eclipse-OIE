@@ -215,6 +215,51 @@ var xml = FhirTools.toXml(json);</code>
       </properties>
     </codeTemplate>
     <codeTemplate version="4.6.0">
+      <id>28dddabb-25ed-304d-be4d-58edb35ed84d</id>
+      <name>Make a template from a FHIR profile</name>
+      <revision>1</revision>
+      <lastModified>
+        <time>1790812800000</time>
+        <timezone>UTC</timezone>
+      </lastModified>
+      <contextSet>
+        <delegate>
+          <contextType>CHANNEL_ATTACHMENT</contextType>
+          <contextType>CHANNEL_BATCH</contextType>
+          <contextType>CHANNEL_DEPLOY</contextType>
+          <contextType>CHANNEL_POSTPROCESSOR</contextType>
+          <contextType>CHANNEL_PREPROCESSOR</contextType>
+          <contextType>CHANNEL_UNDEPLOY</contextType>
+          <contextType>DESTINATION_DISPATCHER</contextType>
+          <contextType>DESTINATION_FILTER_TRANSFORMER</contextType>
+          <contextType>DESTINATION_RESPONSE_TRANSFORMER</contextType>
+          <contextType>GLOBAL_DEPLOY</contextType>
+          <contextType>GLOBAL_POSTPROCESSOR</contextType>
+          <contextType>GLOBAL_PREPROCESSOR</contextType>
+          <contextType>GLOBAL_UNDEPLOY</contextType>
+          <contextType>SOURCE_FILTER_TRANSFORMER</contextType>
+          <contextType>SOURCE_RECEIVER</contextType>
+        </delegate>
+      </contextSet>
+      <properties class="com.mirth.connect.model.codetemplates.BasicCodeTemplateProperties">
+        <type>DRAG_AND_DROP_CODE</type>
+        <code>/**
+	Builds a skeleton resource (FHIR JSON) of a profile: the elements it requires,
+	its fixed and pattern values and its required slices, with placeholders where it
+	prescribes no value, and the profile in meta.profile. Run it once (for example
+	in the deploy script), copy the result from the server log into the inbound or
+	outbound template of the transformer, and replace the placeholders. Optional
+	arguments: the FHIR version (R4, R4B, R5) and the format (&apos;json&apos; or &apos;xml&apos;):
+	FhirTools.template(profile, packages, &apos;R4&apos;, &apos;xml&apos;). For a profile of the
+	specification itself, leave out the packages:
+	FhirTools.template(&apos;http://hl7.org/fhir/StructureDefinition/bodyweight&apos;).
+*/
+var FhirTools = Packages.com.mirth.connect.plugins.datatypes.fhir.FhirTools;
+var template = FhirTools.template(&apos;http://example.org/fhir/StructureDefinition/my-patient&apos;, &apos;C:/fhir/packages&apos;);
+logger.info(&apos;Template of the profile:\n&apos; + template);</code>
+      </properties>
+    </codeTemplate>
+    <codeTemplate version="4.6.0">
       <id>f7884d94-20e6-335d-995a-4b350d6c8b91</id>
       <name>Is the FHIR message valid</name>
       <revision>1</revision>

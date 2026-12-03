@@ -58,7 +58,7 @@ public class FhirSerializer implements IMessageSerializer {
         }
         properties = p != null ? p : new FhirSerializationProperties();
         resourceTypes = FhirResourceTypes.parse(properties.getResourceTypes());
-        if ((properties.isValidateInbound() || properties.isValidateOutbound()) && FhirEngineLoader.isServer()) {
+        if (properties.usesValidator() && FhirEngineLoader.isServer()) {
             warmUp();
         }
     }
@@ -67,7 +67,7 @@ public class FhirSerializer implements IMessageSerializer {
 
     @Override
     public boolean isSerializationRequired(boolean toXml) {
-        return toXml ? checksInbound() : properties.isValidateOutbound();
+        return toXml ? checksInbound() : properties.isValidateOutbound() || properties.appliesProfile();
     }
 
     @Override
@@ -77,7 +77,7 @@ public class FhirSerializer implements IMessageSerializer {
             map.put(DefaultMetaData.TYPE_VARIABLE_MAPPING, type);
         }
         map.put(DefaultMetaData.VERSION_VARIABLE_MAPPING, properties.getFhirVersion().name());
-        if (!checksInbound()) {
+        if (!checksInbound() || forMessageTree()) {
             return;
         }
         try {
@@ -141,6 +141,10 @@ public class FhirSerializer implements IMessageSerializer {
      * in the order of the specification; a message that did not pass a transformer is left as is.
      */
     String encode(String message, boolean fromTransformer) throws MessageSerializerException {
+        if (properties.appliesProfile() && FhirEngineLoader.isServer()) {
+            // Before validation, so Validate Outbound checks the message as it leaves, against the declared profile.
+            message = applyProfile(message, fromTransformer);
+        }
         if (properties.isValidateOutbound()) {
             // Before converting: the conversion refuses what it cannot represent, with a less useful message.
             FhirValidation validation = validate(message);
@@ -175,6 +179,20 @@ public class FhirSerializer implements IMessageSerializer {
         return output;
     }
 
+    /** Declare Profile and Fill In Fixed Values; the message comes back in the same format. */
+    private String applyProfile(String message, boolean fromTransformer) throws MessageSerializerException {
+        FhirEngine engine = engine("apply the profile");
+        try {
+            return engine.applyProfile(message, properties.getDeclareProfile(), properties.getFixedValuesProfile(), properties.engineOptions(),
+                    properties.isPrettyPrint());
+        } catch (IllegalStateException e) {
+            // The profile is missing or does not fit the message.
+            throw error("Cannot apply the profile", e);
+        } catch (Exception e) {
+            throw error(fromTransformer ? TRANSFORMER_OUTPUT_INVALID : "Cannot apply the profile", e);
+        }
+    }
+
     // ------------------------------------------------------------------ validation
 
     /** FHIR XML with a DTD is refused before anything parses it (see FhirXml.hasDoctype). */
@@ -186,7 +204,7 @@ public class FhirSerializer implements IMessageSerializer {
     }
 
     private void checkInbound(String message) throws MessageSerializerException {
-        if (!checksInbound()) {
+        if (!checksInbound() || forMessageTree()) {
             return;
         }
         FhirValidation validation;
@@ -211,6 +229,18 @@ public class FhirSerializer implements IMessageSerializer {
         }
         LAST_VALIDATION.set(new Object[] { properties, message, validation });
         return validation;
+    }
+
+    /** The web administrator's Web Support plugin, which serializes templates for the message tree. */
+    static final String WEB_SUPPORT_PACKAGE = "org.openintegrationengine.plugins.websupport.";
+
+    /**
+     * Whether the web administrator is building a message tree from a template. That runs on the
+     * server, but like in the Swing Administrator a template is not checked: it may hold placeholders,
+     * or declare a profile the channel does not load.
+     */
+    private static boolean forMessageTree() {
+        return StackWalker.getInstance().walk(frames -> frames.limit(24).anyMatch(f -> f.getClassName().startsWith(WEB_SUPPORT_PACKAGE)));
     }
 
     /** Whether inbound messages are checked: by validation, or against a Resource Types list. */

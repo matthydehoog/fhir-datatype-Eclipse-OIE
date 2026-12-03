@@ -1,6 +1,6 @@
 # Code templates
 
-Since 1.2.0 the FHIR Data Type adds a **FHIR Functions** category to the reference list of the script editors. It holds 16 ready-made snippets for working with FHIR in a channel: validating and converting with `FhirTools`, reading the result of the inbound validation, and E4X patterns for FHIR XML. They come with the plugin; there is nothing to import in the Swing Administrator.
+Since 1.2.0 the FHIR Data Type adds a **FHIR Functions** category to the reference list of the script editors. It holds 17 ready-made snippets for working with FHIR in a channel: validating, converting and making templates with `FhirTools`, reading the result of the inbound validation, and E4X patterns for FHIR XML. They come with the plugin; there is nothing to import in the Swing Administrator.
 
 ## Using them
 
@@ -33,6 +33,7 @@ These are *drag-and-drop* templates: they insert code once and are never added t
 | Read FHIR validation issues | Loops over `result.getProblems()` | Each issue is a map with `severity`, `location`, `line`, `column`, `message` and `messageId`. `getProblems()` leaves out information messages, `getIssues()` returns all. |
 | Convert FHIR XML to JSON | `FhirTools.toJson(msg.toString())` | Nothing. XML with or without the FHIR namespace is accepted. |
 | Convert FHIR JSON to XML | `FhirTools.toXml(json)` | Provide `json`. The result has the FHIR namespace; mind that if you parse it with `new XML(...)`. |
+| Make a template from a FHIR profile | `FhirTools.template(profileUrl, packages)`, logged | The profile and packages, as for validation. Copy the logged skeleton into the transformer's template and replace the placeholders; see the README, *A template from a profile*. `FhirTools.template(profileUrl, packages, 'R4', 'xml')` gives XML. |
 
 `validate` and `toJson` accept FHIR JSON and FHIR XML with or without the namespace, so `msg.toString()` works in a transformer with *Strip Namespaces* on. Positions in the issues refer to the text you validated: for `msg.toString()` that is the transformer XML, not the message as it came in.
 
@@ -72,6 +73,14 @@ The web administrator's reference list has no way yet for plugins to add a categ
 1. Open **Code Templates** and click **Import Libraries**.
 2. Select [`examples/fhir-functions-code-templates.xml`](../examples/fhir-functions-code-templates.xml).
 3. In a script editor's **Reference** panel, choose the category **FHIR Functions**.
+
+The imported library on the Code Templates page:
+
+<a href="images/fhir-code-templates.png"><img src="images/fhir-code-templates-crop.png" alt="The Code Templates page of the Web Administrator with the library FHIR Functions and the template Validate FHIR resource opened"></a>
+
+And its templates in the Reference panel of a transformer step:
+
+<a href="images/fhir-webadmin-reference.png"><img src="images/fhir-webadmin-reference-crop.png" alt="The Reference tab of a transformer step in the Web Administrator, with Category FHIR Functions and its templates"></a>
 
 The library is set to include all channels, because the web administrator only lists libraries that apply to the channel; its drag-and-drop templates still add nothing to the scripts. You don't need it in the Swing Administrator, where it would show the templates a second time under *User Defined Code*.
 

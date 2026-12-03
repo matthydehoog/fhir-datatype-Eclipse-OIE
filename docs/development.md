@@ -89,6 +89,22 @@ The result is `target/datatype-fhir-<version>.zip`, about 117 MB. Always use `cl
 
 The Administrator can therefore still run on Java 11, while the server, which OIE ships with Java 17, runs the engine.
 
+### Signing
+
+Some Administrator launchers refuse extension jars that are not signed, so releases sign the shared, server and client jars (`maven-jarsigner-plugin`, just before the zip is made) with the X Connections code-signing key: a self-signed certificate, timestamped by DigiCert so the signature stays valid after the certificate expires. The engine jar and the libraries in `lib/` stay on the server and are not signed.
+
+The Mirth Connect Administrator Launcher (MCAL, NextGen, not open source) refuses self-signed jars unless it runs with `-Dallow-self-signed` in its `launcher.vmoptions`; the OIE and BridgeLink launchers don't check signatures. See *Administrator launchers* in the README.
+
+Signing is off unless a keystore is given:
+
+```bash
+mvn clean package -Dsign.keystore=/path/to/codesign.p12 -Dsign.storepass=...
+```
+
+or with `sign.skip=false`, `sign.keystore` and `sign.storepass` in a profile of `~/.m2/settings.xml`. The alias is `x-connections` (`-Dsign.alias` to change it). The build verifies the signatures and fails if one is missing. Check a zip by hand with `jarsigner -verify -certs datatype-fhir-client.jar`.
+
+On GitHub the key comes from the repository secrets `SIGNING_KEYSTORE_BASE64` (the PKCS12 file in base64) and `SIGNING_STOREPASS`. Pull requests from forks get no secrets and build unsigned; a version tag without the secrets fails, so every release is signed. The keystore itself is never committed.
+
 ### What is in the zip
 
 `maven-jar-plugin` makes four jars out of one source tree, by package; `assembly.xml` puts them in the zip:
@@ -157,13 +173,23 @@ inbound message (FHIR JSON or XML)
    └─ without steps:
          transformWithoutSerializing()  refuse DOCTYPE, reject if invalid, encode(fromTransformer = false)
 
-encode():  outbound validation (optional, always rejects)
+encode():  apply the profile (Declare Profile / Fill In Fixed Values, only on the server)
+           outbound validation (optional, always rejects)
            XML  → JSON  HAPI toJson
            JSON → XML   HAPI toXml
            XML  → XML   HAPI reorderXml, only after a transformer and only on the server
            JSON → JSON  HAPI reorderJson, only after a transformer and only on the server
            otherwise    unchanged
 ```
+
+**Profiles on outbound messages (1.7.0, issue #24).** When *Declare Profile* or *Fill In Fixed Values* is set, `encode()` first calls `FhirEngine.applyProfile`, which parses the message with HAPI (strict), fills in values and adds `meta.profile`, and writes it in the same format; validation and conversion follow as before. It runs before outbound validation, so *Validate Outbound* checks the declared profile. `isSerializationRequired(false)` is true with either property, like with *Validate Outbound*.
+
+- The profile for fixed values is read from the support chain of the validator for the connector's options (`CachedValidator.chain`), so *Profile Packages* and the specification are found the same way as for validation, and `usesValidator()` keeps that validator during deploy (`FhirChannelOptions`) and warms it up. The values are read once per profile and validator (`CachedValidator.profileValues`).
+- A profile without a snapshot gets one from `generateSnapshot` on a **copy** of the StructureDefinition: generating from the shared instance made the validator fail afterwards with *"has no snapshot"*.
+- `ProfileValues` reads `fixed[x]` / `pattern[x]` from the snapshot by reflection (`getSnapshot`, `getElement`, `getFixed`, ...), so the R4, R4B and R5 model classes all work, and fills them with HAPI's runtime definitions. It skips elements with `:` in their id (slices), the root element (the resource itself) and elements below a `[x]` element, never overwrites (the child accessor returns a value), and creates no parents (it only visits `terser.getValues(parentPath)`). A primitive is created as the target element's type from its text, because a profile's `fixedCode` is a `CodeType` and the element may be an `Enumeration`.
+- `FhirEngine.applyProfile` is a default method that throws, so other implementations of the interface still compile.
+- **Templates (`FhirTools.template`, `FhirEngine.profileTemplate`, item 3 of #24).** `ProfileTemplate` reads the snapshot (same lookup and cache as above, `CachedValidator.snapshots`) into a parent-id → children map and builds a resource with HAPI's runtime definitions, so the parser writes JSON or XML in the right order and with the right choice names. Per element: skipped when `max = 0`, in `SKIP_ELEMENTS` (`id`, `meta`, `text`, `contained`, ...) or a `contentReference`; one repetition per slice with `min ≥ 1`; otherwise the element itself when `min ≥ 1` or it has a fixed/pattern value. A value is the fixed/pattern copy, or a new instance with a placeholder (`placeholder`, the first enum code for `Enumeration`s) or, for a composite, its own children plus `USUAL_PARTS` (or its first primitive part when empty), because HAPI drops empty elements. Extensions get their url from the slice's type profile and their content from that extension's own snapshot (looked up with the same function), else their first value type or first sub-extension: an extension with only a url is dropped by HAPI too. Constraints in data type profiles (e.g. nl-core-NameInformation on `name`) are not followed; depth is capped at 12.
+- **Message trees in the web administrator.** The Swing Administrator builds the tree on the client, where `FhirEngineLoader.isServer()` is false and nothing is validated. The web administrator asks the Web Support plugin (`POST /datatypes/_serialize`), which calls `toXML` on the server, without `populateMetaData`. `forMessageTree()` sees the `org.openintegrationengine.plugins.websupport.` caller on the stack and skips the inbound check there; otherwise a template with placeholders, or with a `meta.profile` the channel does not load, gave "Could not build the message tree". Response transformers also call `toXML` without `populateMetaData`, so "no populateMetaData first" cannot be the signal.
 
 **Transformer Format JSON.** OIE normally fixes a data type's transformer format (`DataTypeDelegate.getDefaultSerializationType`), but `DataTypeFactory` first asks `SerializationProperties.getSerializationType()` of the inbound properties, which `FhirSerializationProperties` overrides. The engine then calls `toJSON`, and its `JavaScriptBuilder` wraps the steps in `msg = JSON.parse(...)` and `JSON.stringify(msg)`. For the outbound side the engine asks `DeserializationProperties`, which this data type does not have, so it stays XML and calls `fromXML` with the JSON: `fromXML` detects that and hands it to `fromJSON`. On outbound properties `getSerializationType()` only decides the template (`tmp`), as `DataTypeFactory` uses the serialization properties for the template type.
 
@@ -213,7 +239,7 @@ System properties for development:
 1. `PrePopulatedValidationSupport` with the profiles from *Profile Packages*: `.tgz` NPM packages and single conformance resources (StructureDefinition, ValueSet, CodeSystem, ConceptMap, NamingSystem) in JSON or XML. Other resources in a package are skipped.
 2. `LazySpecificationSupport`: the specification of the chosen FHIR version (R4, R4B or R5), with the terminology read on demand (see *Memory* below). Before 1.5.1 this was HAPI's `DefaultProfileValidationSupport`.
 3. `CommonCodeSystemsTerminologyService`, `InMemoryTerminologyServerValidationSupport`, `SnapshotGeneratingValidationSupport`.
-4. `RemoteTerminologyServiceValidationSupport`, only when a terminology server is set.
+4. `RemoteTerminologyServiceValidationSupport`, only when a terminology server is set. Its client asks for JSON only (`HapiFhirEngine.JsonOnly`): HAPI's client accepts XML and JSON equally, and tx.fhir.org then answers in XML, which it serves only with an API token (HTTP 401 without one).
 5. `UnknownCodeSystemWarningValidationSupport` with the *Unknown Code Systems* severity.
 
 The instance validator refuses unknown profiles, accepts unknown extensions when the property says so, and ignores best-practice warnings (such as dom-6, "should have narrative"), which would flag nearly every message.
@@ -293,7 +319,9 @@ Versions that must match the engine:
 
 **R4B needs the R4 resources.** `LazySpecificationSupport`, like HAPI, takes the v2 and v3 code tables for R4B from `hapi-fhir-validation-resources-r4`. Keep that library, also if R4 itself were ever dropped.
 
-**Updating HAPI FHIR:** change `hapi.version`, run `mvn clean package`, and check the security advisories for HAPI FHIR and `org.hl7.fhir.core` (see the README's XXE section, which names the versions). `LazySpecificationSupport` copies the file lists of HAPI's `DefaultProfileValidationSupportBundleStrategy` (R4, R4B) and `DefaultProfileValidationSupportNpmStrategy` (R5): compare them with the new HAPI version (the package names contain versions, such as `hl7.terminology-5.1.0.tgz`). `LazySpecificationTest` fails when the results drift apart, and `LazySpecificationSupport.load` refuses to start when a file is missing altogether.
+**Updating HAPI FHIR:** change `hapi.version`, run `mvn clean package`, and check the security advisories for HAPI FHIR and `org.hl7.fhir.core` (see the README's XXE section, which names the versions). The pom pins some libraries HAPI brings in (`jackson.version`, `guava.version`, `opentelemetry.version`), because the versions HAPI asks for had advisories; Dependabot does not see HAPI's own dependencies. Check every jar that ends up in `target/lib` against [OSV](https://osv.dev) (for example with `mvn dependency:list -DincludeScope=runtime` and the OSV batch API), raise a pin when needed, and remove a pin once HAPI asks for a newer version itself. `LazySpecificationSupport` copies the file lists of HAPI's `DefaultProfileValidationSupportBundleStrategy` (R4, R4B) and `DefaultProfileValidationSupportNpmStrategy` (R5): compare them with the new HAPI version (the package names contain versions, such as `hl7.terminology-5.1.0.tgz`). `LazySpecificationTest` fails when the results drift apart, and `LazySpecificationSupport.load` refuses to start when a file is missing altogether.
+
+**Security pins:** `jackson.version`, `guava.version` and `opentelemetry.version` in `pom.xml` override the versions HAPI brings, because those had known vulnerabilities (Jackson 2.21.6, Guava 33.2.1, OpenTelemetry 1.62.0; `osv-scanner scan source -r <unpacked zip> --x-plugins java/archive` reads the jars in `lib/`). When updating HAPI, check the versions it brings (`mvn dependency:tree -Dincludes=com.google.guava,com.fasterxml.jackson.core,io.opentelemetry`) and drop a pin once HAPI brings the same or a newer version; scan the zip again afterwards.
 
 ## Testing
 
@@ -385,7 +413,7 @@ Keep the pure-Java paths (`FhirXml`, `FhirJson`) faithful: they must not reorder
 6. **Release.** Either push a tag, and CI builds, smoke-tests and creates the release with the zip and a `.sha256` file and generated notes (edit the notes afterwards):
 
    ```bash
-   git tag v1.6.1 origin/main && git push origin v1.6.1
+   git tag v1.6.2 origin/main && git push origin v1.6.2
    ```
 
    Or create the release by hand with the zip you tested and its SHA-256 in the notes. CI then builds the tag too, but `release.sh` leaves a release that already has the zip alone, because a new build is a different file with another checksum:

@@ -13,9 +13,19 @@ An HL7 FHIR data type for [Eclipse Open Integration Engine](https://github.com/O
 
 FHIR R4 (4.0.1), R4B (4.3.0) and R5 (5.0.0) are supported, chosen per connector with *FHIR Version*. Channels saved with an earlier version of the plugin keep R4.
 
+<img width="1641" alt="Set Data Types: FHIR as the data type of the source and destinations" src="https://github.com/user-attachments/assets/4543f108-2e8b-4dec-bb63-bb3052fd17c7" />
+
+
+## Wiki
+
+The [project wiki](https://github.com/matthydehoog/fhir-datatype-Eclipse-OIE/wiki) has the same information in short pages per topic: installation and memory, properties, validation and profiles, the transformer and scripts, code templates, batch processing, responses, security and troubleshooting.
+
 ## Online course
 
 [FHIR Data Type for Eclipse OIE](https://eclipse-oie.moodiy.cloud/course/view.php?id=9) on the Academy for Eclipse OIE is a free course on this plugin: installation and properties, validation, FHIR in the transformer and scripts, and 17 hands-on exercises with a test channel and fictitious messages, ending with a final test. Create an account on the site and click *Enrol me* on the course page.
+
+<img width="1200" alt="Course card: FHIR Data Type for Eclipse OIE" src="https://github.com/user-attachments/assets/ca8c113a-bcf3-44f0-8e9b-481e5828b860" />
+
 
 ## Installation
 
@@ -31,7 +41,30 @@ OIE's default heap is only 256 MB (`-Xmx256m` in `conf/base_includes.vmoptions`,
 
 **Size.** HAPI FHIR and its libraries make the zip about 117 MB (the specifications of R4, R4B and R5 included). They sit in `extensions/datatype-fhir/lib/` and are loaded in the plugin's own class loader, so they never clash with the libraries OIE ships.
 
+### Administrator launchers
+
+Since 1.6.2 the plugin's jars are signed with the X Connections code-signing certificate. The certificate is self-signed. Launchers differ in how they treat that:
+
+- **The Open Integration Engine launcher and the BridgeLink launcher** don't check jar signatures and load the plugin as it is. We advise using one of these.
+- **The Mirth Connect Administrator Launcher (MCAL)** from NextGen is not open source. It checks every jar and only trusts NextGen's own certificates and certificates from a public certificate authority. It refuses self-signed jars, and unsigned ones from older versions, with this error:
+
+  ```
+  Error verifying entry "META-INF/MANIFEST.MF" in JAR file datatype-fhir-client.jar
+  ```
+
+  To use MCAL anyway, add this line to `launcher.vmoptions` in the MCAL folder (by default `C:Program FilesMirth Connect Administrator Launcher`; editing it needs administrator rights), then restart MCAL:
+
+  ```
+  -Dallow-self-signed
+  ```
+
+  Starting MCAL with `--allow-self-signed` (or `-k`) does the same. MCAL then accepts jars signed with any self-signed certificate, from any server, so only do this on machines that connect to servers you trust. Versions before 1.6.2 are unsigned and fail in MCAL even with this option.
+
 ## Properties
+
+Set the data type to **FHIR** under *Set Data Types* in the channel's Summary tab. Each property is explained under its field:
+
+<a href="docs/images/fhir-set-data-types.png"><img src="docs/images/fhir-set-data-types-crop.png" alt="The Set Data Types dialog in the Web Administrator, with FHIR as inbound and outbound data type and the FHIR properties of the source connector"></a>
 
 | Property | Default | What it does |
 | --- | --- | --- |
@@ -47,6 +80,8 @@ OIE's default heap is only 256 MB (`-Xmx256m` in `conf/base_includes.vmoptions`,
 | Invalid When | Errors | *Errors*, or *Warnings* to treat warnings as invalid too. |
 | Profile Packages | empty | Files or folders on the server with profiles, separated by `;`. |
 | Required Profile | empty | Canonical URL every message must conform to, in addition to its `meta.profile`. |
+| Declare Profile | empty | Outbound: canonical URL added to `meta.profile` of the outbound message, unless it is already there. See [Profiles on outbound messages](#profiles-on-outbound-messages). |
+| Fill In Fixed Values | off | Outbound: adds the fixed and pattern values of the *Declare Profile* (or else the *Required Profile*) that the message is missing. |
 | Unknown Code Systems | Warning | How codes from code systems the validator does not know (SNOMED CT, LOINC, ...) are reported. |
 | Allow Unknown Extensions | on | Accept extensions whose definition is unknown. |
 | Terminology Server | empty | Optional FHIR terminology server for codes the validator cannot check offline. |
@@ -66,6 +101,10 @@ Inbound validation sets these variables, also when invalid messages are accepted
 | `fhirOperationOutcome` | the issues as a FHIR `OperationOutcome` resource (JSON), ready to return to the sender |
 | `mirth_type` | resource type, e.g. `Patient` or `Bundle` |
 | `mirth_version` | the *FHIR Version*: `R4`, `R4B` or `R5` |
+
+The variables in the message browser's Mappings tab, for a rejected Patient with four issues:
+
+<a href="docs/images/fhir-message-variables.png"><img src="docs/images/fhir-message-variables-crop.png" alt="The Mappings tab of a rejected message, with fhirIssueCount, fhirIssues and fhirOperationOutcome in the connector map"></a>
 
 For example, a source filter that only lets valid messages through, with *Invalid Messages* on *Accept*:
 
@@ -135,6 +174,10 @@ The HTTP status and content type are put in the channel map and the source map (
 
 Without these, the listener answers `500` for a rejected message instead of `400`, still with the OperationOutcome as the body.
 
+The message browser shows the response that went back, in the Response tab of the message:
+
+<a href="docs/images/fhir-message-operationoutcome.png"><img src="docs/images/fhir-message-operationoutcome-crop.png" alt="The Response tab of a message that an HTTP Listener rejected: status ERROR and the OperationOutcome sent back to the client"></a>
+
 To build your own response, use `$('fhirOperationOutcome')`, which is filled whenever inbound validation runs.
 
 ## Profiles and packages
@@ -150,6 +193,21 @@ A resource is validated against the profiles in its `meta.profile`. Set *Require
 
 Profiles are loaded once per combination of settings and kept in memory; restart the channel after changing the files.
 
+### Profiles on outbound messages
+
+Two properties of the outbound side apply a profile to the message the connector sends. Set them on the outbound properties of the connector whose output it is (the source's outbound properties for the message the destinations receive, a destination's outbound properties for the message it sends).
+
+- **Declare Profile**: the canonical URL is added to `meta.profile`, once: a profile that is already there is not added again, and other profiles stay. For a Bundle it goes on the Bundle itself, not on its entries. The receiver then knows which profile the message follows, and with *Validate Outbound* the message is validated against it, so a message that does not conform is rejected before it leaves.
+- **Fill In Fixed Values**: the values the profile prescribes with `fixed[x]` or `pattern[x]` (for example a fixed `identifier.system` or a `code` pattern) are added where the message lacks them. The profile is that of *Declare Profile*, or *Required Profile* when nothing is declared, and must be in *Profile Packages* (or be a profile of the specification itself). The rules:
+  - An element the transformer set is never changed, also when its value differs from the profile; *Validate Outbound* reports that.
+  - A value is only added where its parent exists: a fixed `identifier.system` goes into every identifier the message has, but no identifier is made for it.
+  - Values inside slices (such as the `system` of an `identifier:bsn` slice) are not filled in, because which repetition belongs to a slice is decided by the very values that are missing. Set those in the transformer.
+  - A profile for another resource type than the message is an error.
+
+Both are applied after the transformer and before *Validate Outbound*, also when the connector has no transformer. Mapping the source to FHIR stays the transformer's work; the profile only fills in what is fixed.
+
+<a href="docs/images/fhir-properties-profiles.png"><img src="docs/images/fhir-properties-profiles-crop.png" alt="Profile Packages, Required Profile, Unknown Code Systems, Allow Unknown Extensions and Terminology Server in the Set Data Types dialog"></a>
+
 ## The transformer
 
 With *Strip Namespaces* on, the transformer works on plain FHIR XML:
@@ -163,6 +221,10 @@ msg.appendChild(<birthDate value="1980-01-01"/>);
 ```
 
 You don't have to mind the FHIR element order: after the transformer the FHIR engine writes the message again, JSON or XML, in the order of the specification. So `birthDate` ends up after `gender`, wherever you appended it. An element that is not in the specification is refused with an error instead of being dropped.
+
+The Message Trees tab shows the same: here a JSON Patient as inbound template, as FHIR XML with every value in `@value`:
+
+<a href="docs/images/fhir-message-tree.png"><img src="docs/images/fhir-message-tree-crop.png" alt="The Message Trees tab of a source transformer with a JSON Patient as inbound template, shown as FHIR XML with @value attributes"></a>
 
 ### JSON in the transformer
 
@@ -182,6 +244,9 @@ msg.identifier = (msg.identifier || []).concat([{ system: 'http://example.org/mr
 
 ### In scripts
 
+<img width="918" alt="The FHIR Functions library with its 16 templates" src="https://github.com/user-attachments/assets/eb2b330c-db00-42c3-b128-cf673f2a987e" />
+
+
 `FhirTools` validates and converts in any script, for example an HTTP response:
 
 ```javascript
@@ -197,9 +262,29 @@ var json = FhirTools.toJson(msg.toString()); // transformer XML to JSON
 
 `FhirTools.validate(resource, requiredProfile, profilePackages)` validates against your own profiles. The functions use R4; for R4B or R5 add the version as last argument: `FhirTools.validate(resource, requiredProfile, profilePackages, 'R5')`, `FhirTools.toJson(xml, 'R5')`, `FhirTools.toXml(json, 'R5')`. `validate` and `toJson` accept FHIR XML with or without the FHIR namespace, so `msg.toString()` works in a transformer with *Strip Namespaces* on.
 
+### A template from a profile
+
+`FhirTools.template(profile, profilePackages)` builds a skeleton resource of a profile, to paste into the inbound or outbound template of a transformer, so the message tree shows what the profile requires:
+
+```javascript
+var FhirTools = Packages.com.mirth.connect.plugins.datatypes.fhir.FhirTools;
+logger.info(FhirTools.template('http://example.org/fhir/StructureDefinition/my-patient', 'C:/fhir/packages'));
+```
+
+Run it once (in a deploy script, for example), copy the result from the server log into the template field, and replace the placeholders. The template has:
+
+- the elements with a minimum of 1 or more, and the fixed and pattern values of the profile;
+- one repetition of each required slice, with its pattern (such as the `system` of a required BSN identifier); a required extension with its url and, from its own definition, a value or sub-extension;
+- a placeholder where the profile prescribes no value: the element name for text (`"family": "family"`), `2000-01-01` for a date, the first code of a fixed code list (`"gender": "male"`), and so on; a data type the profile says nothing more about gets its usual parts (an Identifier a `system` and `value`);
+- the profile in `meta.profile`.
+
+Optional elements are left out, so a profile that requires little gives a small template: Nictiz `nl-core-Patient` requires nothing and gives only `meta.profile`. Constraints in the profile of a data type (such as the extensions nl-core requires on given names) are not followed. More arguments: the FHIR version and the format, `FhirTools.template(profile, packages, 'R4', 'xml')`; a profile of the specification itself needs no packages: `FhirTools.template('http://hl7.org/fhir/StructureDefinition/bodyweight')`. It runs on the server only, like all of `FhirTools`. Templates are not validated when the message tree is built, neither in the Swing Administrator nor in the web administrator (from 1.7.0), so placeholders and a profile the channel does not load are fine there.
+
 ### Reference list
 
-The script editors' reference list has a **FHIR Functions** category with 16 drag-and-drop snippets: `FhirTools` (validate, also against a profile; walk through the issues; convert XML to JSON and back), the inbound validation variables (`fhirValid`, `fhirIssueCount`, `fhirIssues`, `fhirOperationOutcome`) with a filter rule for invalid messages, and E4X patterns for FHIR XML. In the web administrator, import [`examples/fhir-functions-code-templates.xml`](examples/fhir-functions-code-templates.xml) to get them.
+The script editors' reference list has a **FHIR Functions** category with 17 drag-and-drop snippets: `FhirTools` (validate, also against a profile; walk through the issues; convert XML to JSON and back; make a template from a profile), the inbound validation variables (`fhirValid`, `fhirIssueCount`, `fhirIssues`, `fhirOperationOutcome`) with a filter rule for invalid messages, and E4X patterns for FHIR XML. In the web administrator, import [`examples/fhir-functions-code-templates.xml`](examples/fhir-functions-code-templates.xml) to get them.
+
+<a href="docs/images/fhir-webadmin-reference.png"><img src="docs/images/fhir-webadmin-reference-crop.png" alt="The Reference tab of a transformer step in the Web Administrator, with Category FHIR Functions and its templates"></a>
 
 See [docs/code-templates.md](docs/code-templates.md) for how to use them, what each template does and what to adapt.
 

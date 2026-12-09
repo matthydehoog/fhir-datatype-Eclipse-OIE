@@ -191,7 +191,7 @@ Packages and profiles must be for the channel's *FHIR Version*: the `fhirVersion
 
 A resource is validated against the profiles in its `meta.profile`. Set *Required Profile* to validate every message against one profile, for example `http://nictiz.nl/fhir/StructureDefinition/nl-core-Patient`. An unknown profile is an error.
 
-Profiles are loaded once per combination of settings and kept in memory. After adding, replacing or removing a package or file, redeploy the channel (from 1.8.0): the validator is built again with the new files, without restarting the service. Channels that keep running pick up the change within a minute. A change is noticed by the files' size and modification time, and by files that were added or removed in the folder.
+Profiles are loaded once per combination of settings and kept in memory. From 1.8.0, after adding, replacing or removing a package or file, redeploy the channel: the validator is built again with the new files, without restarting the service. Channels that keep running pick up the change within a minute. A change is noticed by the files' size and modification time, and by files that were added or removed in the folder. Before 1.8.0, restart the OIE service.
 
 ### Profiles on outbound messages
 

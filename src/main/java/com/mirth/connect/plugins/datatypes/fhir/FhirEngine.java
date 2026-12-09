@@ -80,7 +80,12 @@ public interface FhirEngine {
         throw new UnsupportedOperationException("profileTemplate"); // added in 1.7.0
     }
 
-    /** Builds the validator for these options ahead of the first message; loading the specification takes a few seconds. */
+    /**
+     * Builds the validator for these options ahead of the first message; loading the specification
+     * takes a few seconds. Called when a channel is deployed: a validator built before is built
+     * again when its profile files changed since (outside a deploy, they are compared at most once
+     * a minute).
+     */
     void warmUp(Map<String, String> options);
 
     /**

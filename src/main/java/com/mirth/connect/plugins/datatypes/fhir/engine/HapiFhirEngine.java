@@ -89,6 +89,12 @@ public final class HapiFhirEngine implements FhirEngine {
     private final Map<FhirVersionEnum, FhirContext> validationContexts = new HashMap<>();
     private final Map<FhirVersionEnum, LazySpecificationSupport> specifications = new HashMap<>();
 
+    /**
+     * How often a cached validator looks at its profile files again, at most; package-private for
+     * tests. A deploy ({@link #warmUp}) always looks.
+     */
+    long profileCheckMillis = 60 * 1000L;
+
     @Override
     public List<Map<String, String>> validate(String resource, Map<String, String> options) throws Exception {
         return withEngineClassLoader(() -> {
@@ -244,7 +250,8 @@ public final class HapiFhirEngine implements FhirEngine {
     @Override
     public void warmUp(Map<String, String> options) {
         try {
-            withEngineClassLoader(() -> validator(options));
+            // A deploy: profile files that were replaced since the validator was built are read again.
+            withEngineClassLoader(() -> cachedValidator(options, true).validator);
         } catch (Exception e) {
             // Reported again, with the details, when the first message is validated.
         }
@@ -319,12 +326,17 @@ public final class HapiFhirEngine implements FhirEngine {
         final Map<String, IBaseResource> snapshots = new ConcurrentHashMap<>();
         /** Fixed and pattern values per profile URL. */
         final Map<String, ProfileValues> profileValues = new ConcurrentHashMap<>();
+        /** The profile files the validator was built from: path, size and modification time of each. */
+        final String profileFiles;
         volatile long lastUsed = System.currentTimeMillis();
+        /** When {@link #profileFiles} was last compared with the files on disk. */
+        volatile long profilesCheckedAt = System.currentTimeMillis();
 
-        CachedValidator(FhirValidator validator, FhirVersionEnum version, IValidationSupport chain) {
+        CachedValidator(FhirValidator validator, FhirVersionEnum version, IValidationSupport chain, String profileFiles) {
             this.validator = validator;
             this.version = version;
             this.chain = chain;
+            this.profileFiles = profileFiles;
         }
     }
 
@@ -340,9 +352,53 @@ public final class HapiFhirEngine implements FhirEngine {
     }
 
     private CachedValidator cachedValidator(Map<String, String> options) {
-        CachedValidator cached = validators.computeIfAbsent(key(options), k -> build(options));
+        return cachedValidator(options, false);
+    }
+
+    /**
+     * The validator of these options, built again when its profile files changed (another size or
+     * modification time, or files added or removed). The files are compared with {@code checkNow},
+     * and otherwise at most once per {@link #profileCheckMillis}; messages that arrive while the
+     * new validator is built wait for it.
+     */
+    private CachedValidator cachedValidator(Map<String, String> options, boolean checkNow) {
+        String key = key(options);
+        CachedValidator cached = validators.get(key);
+        if (cached != null) {
+            long now = System.currentTimeMillis();
+            if (checkNow || now - cached.profilesCheckedAt >= profileCheckMillis) {
+                cached.profilesCheckedAt = now;
+                if (!cached.profileFiles.equals(profileFiles(options.getOrDefault(PROFILES, "")))) {
+                    validators.remove(key, cached);
+                }
+            }
+        }
+        cached = validators.computeIfAbsent(key, k -> build(options));
         cached.lastUsed = System.currentTimeMillis();
         return cached;
+    }
+
+    /**
+     * The profile files of a Profile Packages setting as one string: the path, size and
+     * modification time of every file that {@link #loadProfiles} reads, and the paths that do not
+     * exist. Only reads the folders, not the files, so it is cheap enough to compare once a minute.
+     */
+    static String profileFiles(String paths) {
+        StringBuilder sb = new StringBuilder();
+        for (String path : paths.split(";")) {
+            if (!path.trim().isEmpty()) {
+                List<File> files = new ArrayList<>();
+                try {
+                    collect(new File(path.trim()), files);
+                } catch (IllegalArgumentException e) {
+                    sb.append("missing ").append(path.trim()).append('\n');
+                }
+                for (File file : files) {
+                    sb.append(file.getAbsolutePath()).append(' ').append(file.length()).append(' ').append(file.lastModified()).append('\n');
+                }
+            }
+        }
+        return sb.toString();
     }
 
     /**
@@ -377,6 +433,8 @@ public final class HapiFhirEngine implements FhirEngine {
         FhirContext ctx = validationContext(version);
 
         List<IValidationSupport> supports = new ArrayList<>();
+        // Taken before the files are read, so a change while they are read is seen at the next check.
+        String profileFiles = profileFiles(options.getOrDefault(PROFILES, ""));
         PrePopulatedValidationSupport profiles = loadProfiles(ctx, options.getOrDefault(PROFILES, ""));
         if (profiles != null) {
             supports.add(profiles);
@@ -404,7 +462,7 @@ public final class HapiFhirEngine implements FhirEngine {
 
         FhirValidator validator = ctx.newValidator();
         validator.registerValidatorModule(module);
-        return new CachedValidator(validator, version, chain);
+        return new CachedValidator(validator, version, chain, profileFiles);
     }
 
     /**

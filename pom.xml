@@ -36,7 +36,7 @@
       HAPI asks for have them). Dependabot only sees what this pom declares, so these pins are what it
       can update. Check them again after every HAPI update (docs/development.md, "Updating HAPI FHIR").
     -->
-    <jackson.version>2.22.3</jackson.version>
+    <jackson.version>2.23.0</jackson.version>
     <guava.version>33.8.0-jre</guava.version>
     <opentelemetry.version>1.68.0</opentelemetry.version>
   </properties>

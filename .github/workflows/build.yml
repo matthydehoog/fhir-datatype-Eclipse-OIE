@@ -91,6 +91,7 @@ jobs:
         if: matrix.release
         uses: actions/upload-artifact@v7
         with:
+          retention-days: 7
           name: datatype-fhir
           path: target/datatype-fhir-*.zip
 
@@ -132,6 +133,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
+          retention-days: 7
           name: smoke-log-${{ matrix.oie }}
           path: |
             ${{ runner.temp }}/smoke/oie/logs/
